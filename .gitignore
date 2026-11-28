@@ -1,0 +1,5 @@
+
+# Crash logs and local agent state
+hs_err_pid*.log
+replay_pid*.log
+.claude/worktrees/
