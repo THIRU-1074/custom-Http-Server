@@ -28,6 +28,15 @@ public final class Replies {
         return reply.body() == null ? res : res.json(reply.body());
     }
 
+    /** Writes a mapped outcome body as JSON, or as problem+json when configured for 4xx/5xx. */
+    public static Response writeOutcome(
+            Request req, Response res, int status, Object body, JoltConfig config) {
+        if (config != null && isProblem(config, status)) {
+            return problem(res, status, body, null, config.jsonMapper(), req);
+        }
+        return res.status(status).json(body);
+    }
+
     /**
      * Starts an error response from {@code original}: every header middleware set is kept
      * (including Set-Cookie) except Content-Type, Content-Length and Transfer-Encoding.

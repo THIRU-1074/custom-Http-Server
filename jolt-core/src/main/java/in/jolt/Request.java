@@ -328,6 +328,10 @@ public final class Request implements Params {
         return mapper;
     }
 
+    JoltConfig joltConfig() {
+        return config != null ? config : (app != null ? app.config() : null);
+    }
+
     /** Per-request value set by middleware, or {@code null}. */
     public Object attr(String name) {
         return attributes.get(name);
