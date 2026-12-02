@@ -170,6 +170,36 @@ public final class App extends Router {
         return List.copyOf(registeredFeatures);
     }
 
+    /** Registers a typed {@link AsyncAction} at {@code path}. */
+    public <I, O> App action(String path, Class<I> inputType, AsyncAction.Handler<I, O> handler) {
+        return AsyncAction.create(path, inputType, handler).mount(this);
+    }
+
+    /** Registers a typed {@link AsyncAction} at {@code path} with custom {@code options}. */
+    public <I, O> App action(
+            String path,
+            Class<I> inputType,
+            AsyncActionOptions options,
+            AsyncAction.Handler<I, O> handler) {
+        return AsyncAction.create(path, inputType, options, handler).mount(this);
+    }
+
+    /** Registers a bodiless {@link AsyncAction} at {@code path}. */
+    public <O> App action(String path, AsyncAction.BodilessHandler<O> handler) {
+        return AsyncAction.create(path, handler).mount(this);
+    }
+
+    /** Registers a bodiless {@link AsyncAction} at {@code path} with custom {@code options}. */
+    public <O> App action(
+            String path, AsyncActionOptions options, AsyncAction.BodilessHandler<O> handler) {
+        return AsyncAction.create(path, options, handler).mount(this);
+    }
+
+    /** Mounts an existing {@link AsyncAction} onto this application. */
+    public App action(AsyncAction<?, ?> action) {
+        return Objects.requireNonNull(action, "action").mount(this);
+    }
+
     private void registerFeature(Feature feature) {
         String name = feature.name();
         if (name == null || !FEATURE_NAME.matcher(name).matches()) {
@@ -494,6 +524,12 @@ public final class App extends Router {
      */
     public App onStop(Runnable hook) {
         return register(null, hook);
+    }
+
+    synchronized void onStopIfNotListening(Runnable hook) {
+        if (!listening) {
+            onStop(hook);
+        }
     }
 
     /**
