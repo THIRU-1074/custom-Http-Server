@@ -311,6 +311,20 @@ public final class Hub<T> {
         }
     }
 
+    void clearTopic(String name) {
+        Topic t = topics.get(Objects.requireNonNull(name, "topic"));
+        if (t == null) {
+            return;
+        }
+        synchronized (t) {
+            t.recent.clear();
+            if (t.subs.isEmpty() && !t.removed) {
+                t.removed = true;
+                topics.remove(t.name, t);
+            }
+        }
+    }
+
     private Topic topic(String name) {
         return topics.computeIfAbsent(Objects.requireNonNull(name, "topic"), Topic::new);
     }

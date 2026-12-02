@@ -1,6 +1,6 @@
 # Jolt extras
 
-Optional/advanced features (core in llms.txt). One compact line per feature.
+Optional features(core:llms.txt).One line/feature.
 
 ## Protocol
 Expect:100-continue answered pre-body; Content-Length>maxBodyBytes->413 unread, other Expect->417.
@@ -14,13 +14,13 @@ SSE ids: s.event(id,name,data) sets id:(CR/LF/NUL->IllegalArgumentException); re
 Hub<T> hub=Hub.create([queue=64,maxSubscribers=10000,replay=0]): hub.sse(topic,req,res)(id,raw String|JSON,replay after Last-Event-ID,15s keep-alive), hub.ws(req->topic), hub.subscribe(topic,lastId,(id,m)->..), publish(topic,m)(never blocks; full drops sub WARNING, cap->503), hub.metrics(app.metrics(),"x").
 
 ## Response
-app.views(Path.of("views"),"layout") res.render("page",Map.of("u",user)) // page.html: {{x}} escaped, {{{x}}} raw, a.b, {{#each xs}}{{.}}{{/each}}, {{#if x}}, {{> part}}; layout {{{content}}}; root-confined, mtime-cached
-app.codec(new CsvCodec()) res.send(obj) // BodyCodec{mediaType,read,write}: req.body(T) by Content-Type, res.send by Accept (JSON default); 415 unknown type once codec exists, 406 no match
-app.use(Static.serve("/",dir).spaFallback("index.html")) // MIME map, index.html (dir 301 to /), single Range+If-Range (206/416), 304; SPA fallback opt-in for unrouted browser navigations (Accept text/html, no dot)
-app.use(Static.classpath("/","/static")) app.viewsClasspath("/views","layout") // jar or target/classes, context loader (or ClassLoader); jar ETag from size+CRC; templates read once
-res.json(x).etag() res.cache(Duration.ofMinutes(5)) res.noStore() // weak ETag + 304 on If-None-Match; max-age; no-store. sendFile/Static do 304 (ETag, Last-Modified) automatically
-TtlCache.create(max,ttl[,clock]).get(k,k->load) // LRU; 1 load/key at once, throws uncached; invalidate(k) clear() metrics(app.metrics(),"x")
-app.use(Compress.gzip()) // opt-in; gzip(minBytes), default 1024; honours Accept-Encoding q=0, sets Vary; skips images/zip/encoded; BREACH: avoid mixing secrets with user text
+app.views(Path.of("views"),"layout") res.render("page",Map.of("u",user)); page.html: {{x}} escaped, {{{x}}} raw, a.b, {{#each xs}}{{.}}{{/each}}, {{#if x}}, {{> part}}; layout {{{content}}}; root-confined, mtime-cached
+app.codec(new CsvCodec()) res.send(obj); BodyCodec{mediaType,read,write}: req.body(T) by Content-Type, res.send by Accept (JSON default); 415 unknown type once codec exists, 406 no match
+app.use(Static.serve("/",dir).spaFallback("index.html")); MIME map, index.html (dir 301 to /), single Range+If-Range (206/416), 304; SPA fallback for Accept text/html,no dot
+app.use(Static.classpath("/","/static")) app.viewsClasspath("/views","layout"); jar or target/classes, context loader (or ClassLoader); jar ETag from size+CRC; templates read once
+res.json(x).etag() res.cache(Duration.ofMinutes(5)) res.noStore(); weak ETag + 304 on If-None-Match; max-age; no-store. sendFile/Static do 304 (ETag, Last-Modified) automatically
+TtlCache.create(max,ttl[,clock]).get(k,k->load); LRU; 1 load/key at once, throws uncached; invalidate(k) clear() metrics(app.metrics(),"x")
+app.use(Compress.gzip()); opt-in; gzip(minBytes), default 1024; honours Accept-Encoding q=0, sets Vary; skips images/zip/encoded; BREACH: avoid mixing secrets with user text
 
 ## Routing and capabilities
 Path patterns: /users/:id(\d+) (regex, full match; miss falls through, then 404), /files/:name? (optional last param). Order: static, constrained, plain, wildcard. Bad regex, duplicate names or /files/:name? next to /files -> IllegalArgumentException.
@@ -28,15 +28,17 @@ Page p=Page.of(req|params) reads ?page(1)&size(20,max 100; of(req,def,max)), bad
 Validator: r.nested("customer",b.customer(),(c,cr)->cr.notBlank("email",c.email())) keys customer.email; r.each("seats",b.seats(),SEAT) keys seats[2].row; nests(order.items[1].sku); null->"is required"; one 422.
 Capability<C> c=Capability.of(name[,guard],req->..)(.refine(sub,guard)); app.scoped([prefix,]c,r->r.get/post/put/patch/delete/scoped/tool/returns) runs guards, extracts C(null->IllegalStateException), passes(cap,params[,body]); app.routeSpecs()->RouteSpec(method,path,tool,capability,inputType,outcomes,outputType).
 OutcomeMap<T> m=OutcomeMap.of(Sealed.class).on(Sub.class,code).onNoContent(Empty.class).build() checks all permitted leaves(else IllegalStateException; 204 via onNoContent, 1xx/204/304 rejected by on); pass to Router/ScopedRouter; problemJson formats 4xx/5xx.
-Contracts: router.returns(Class) sets outputType; Contracts.typescript(app), llmsTxt(app[,title]), write(app,tsOut,llmsOut)(no-churn if unchanged); app.exposeAgentMap([title]) serves GET /.well-known/llms.txt (opt-in, idempotent); app.openApi() emits requestBody, responses(outcomes/outputType), x-jolt-capability.
+Contracts: router.returns(Class) sets outputType; Contracts.typescript(app), llmsTxt(app[,title]), write(app,tsOut,llmsOut)(no-churn if unchanged); app.exposeAgentMap([title]) serves GET /.well-known/llms.txt opt-in,idempotent; app.openApi() emits requestBody, responses(outcomes/outputType), x-jolt-capability.
 Feature slices: app.feature(Feature...) mounts name([a-z][a-z0-9_-]{0,63}) at basePath, rejects dup/overlapping basePath, route clashes & cross-feature onError(T); FeatureContext namespaces health/tasks(name.x) & metrics(name_x); app.features()->FeatureInfo; RouteSpec.feature() & [feature:name] in llms.txt.
 
+AsyncAction: app.action(p[,In][,AsyncActionOptions],fn).tool(..): POST(202/?wait/SSE,Idempotency-Key),GET /:id(?wait),/:id/events(Last-Event-ID),DELETE /:id; ActionContext(step,progress,isCancelled); resume/resumePending; DbActionStore.open(db).
+
 ## Request
-req.queryAll("genre") returns all values in order (empty if absent); queryAll("id",Long.class) converts like query(name,Class)->400 naming param; query(name) stays first value; also on Params.
+req.queryAll("genre") all values in order(empty if absent); queryAll("id",Long.class) converts like query(n,Class)->400; query(n) stays first; also Params.
 
 ## Lifecycle
-app.onStart(Runnable) pre-listen(throw aborts listen with IllegalStateException & runs stop hooks); app.onStop(Runnable) on Server.close()+shutdown after drain, once, reverse order, failure logged; app.lifecycle(start,stop) pairs(stop runs on failed start only if start completed); register before listen.
-app.every([name,]Duration,Runnable) repeats, app.after([name,]Duration,Runnable) once on virtual thread from listen until close()(interrupted,joined); throw logged & continues, overlapping tick skipped; first run after 1 period; exposeMetrics() adds jolt_task_runs_total,_failures_total,_skipped_total{task=name}(task-N;[A-Za-z0-9_.:-]{1,64},unique); before listen.
+app.onStart(Runnable) pre-listen(throw aborts->IllegalStateException & stop hooks); app.onStop(Runnable) on close()+shutdown post-drain,once,reverse,errors logged; app.lifecycle(start,stop) pairs(stop runs on failed start only if start completed); register before listen.
+app.every([name,]Duration,Runnable) repeats, app.after([name,]Duration,Runnable) once on vthread listen..close(); errors logged,overlap skipped; exposeMetrics() adds jolt_task_runs_total,_failures_total,_skipped_total{task=name}(task-N;[A-Za-z0-9_.:-]{1,64},unique); before listen.
 Config.load() reads env, application.properties(classpath,working dir)+application-<profile>.properties(JOLT_PROFILE|-Djolt.profile); env wins(db.url|DB_URL); string/integer/duration(500ms,30s,5m,2h,1d,PT30S)/bool(key[,default]); missing/bad->ConfigException(key only); toString() masks secret/password/token.
 
 ## Security
@@ -50,17 +52,17 @@ RefreshTokens.of(jwt)(.accessTtl 15m,.refreshTtl 30d,.store(RefreshStore),.claim
 jwt.capability()/.roleCapability(roles..)/.allRolesCapability(roles..) yield Capability<Principal(subject,claims,roles)>(hasRole(r)).
 
 ## Observability
-app.exposeMetrics() (opt-in,idempotent) serves GET /_jolt/health({"status":"UP"}) & /_jolt/metrics(Prometheus: requests by method+status class,final status,latency histogram sans streams,connections,streams,WS gauges,body bytes; no paths); exposeMetrics(guard) guards /_jolt/metrics.
+app.exposeMetrics() opt-in,idempotent serves GET /_jolt/health({"status":"UP"}) & /_jolt/metrics(Prometheus:reqs by method+status,latency sans streams,conns,streams,WS,bytes); exposeMetrics(guard) guards /_jolt/metrics.
 app.metrics().counter(name,help[,labelMap])->Counter(increment,add(n>=0),value) & .gauge(name,help[,labelMap],LongSupplier)([a-zA-Z_:][a-zA-Z0-9_:]*,not jolt_*; dup/clash->IllegalStateException; throwing gauge skipped); app.health(name,Supplier<Boolean>[,2s]) adds /_jolt/health checks(200 UP else 503 DOWN,no details).
 app.use(RequestId.middleware()): keeps X-Request-Id if [A-Za-z0-9._-]{1,64}, else random 16-hex; req.id()(null without), echoed on res, appended to Logger.requests().
 
 ## Dev and tooling
 JoltTest captures res.sse()/res.stream(): result.events()(List<JoltTest.Event(name,data,id)>), text()/bytes(); call.maxEvents(n) throws IOException on n+1, call.timeout(Duration) drops+interrupts; throw post-start keeps status/output in result.streamError(); WS stays 501.
-jolt-dev(dep): DevMain calls Dev.run("app.Main",Path.of("target/classes")); run mvn -q compile exec:exec -Dexec.executable=java "-Dexec.args=-cp %classpath app.DevMain"(not exec:java), recompile restarts; child gets JOLT_DEV=1; app.use(DevErrors.page(app)) first renders unmapped non-HttpException HTML when JOLT_DEV|-Djolt.dev=true.
-Dev.hotSwap(HotSwapOptions.of(factoryClass,srcDir)[.port(0)][.discoveryFile(p)][.emitContracts(ts,llms)][.debounce(150ms)][.classpath(cp)]) compiles+swaps App in-JVM on .java edits/POST /_jolt/dev/reload, serves GET /_jolt/dev/status(HotSwapStatus/DevDiagnostic), keeps last-good App on error.
-mvn archetype:generate -DarchetypeGroupId=com.github.THIRU-1074.custom-Http-Server -DarchetypeArtifactId=jolt-archetype -DarchetypeVersion=<tag> -DarchetypeRepository=https://jitpack.io scaffolds Jolt app(pom,Main,JoltTest,llms.txt,AGENTS.md).
+jolt-dev(dep): DevMain calls Dev.run("app.Main",Path.of("target/classes")); run mvn -q compile exec:exec -Dexec.executable=java "-Dexec.args=-cp %classpath app.DevMain"(not exec:java), recompile restarts; child gets JOLT_DEV=1; app.use(DevErrors.page(app)) renders unmapped HTML when JOLT_DEV|-Djolt.dev=true.
+Dev.hotSwap(HotSwapOptions.of(factoryClass,srcDir)[.port(0)][.discoveryFile(p)][.emitContracts(ts,llms)][.debounce(150ms)][.classpath(cp)]) compiles+swaps App in-JVM on .java edits|POST /_jolt/dev/reload,GET /_jolt/dev/status(HotSwapStatus/DevDiagnostic),keeps last-good App on error.
+mvn archetype:generate -DarchetypeGroupId=com.github.THIRU-1074.custom-Http-Server -DarchetypeArtifactId=jolt-archetype -DarchetypeVersion=<tag> -DarchetypeRepository=https://jitpack.io scaffolds app(pom,Main,JoltTest,llms.txt,AGENTS.md).
 
 ## Modules
-jolt-db (in.jolt:jolt-db,java.sql only): Db.open(jdbcUrl[,size=8,timeout=5s]).queryTimeout(30s).busyTimeout(5s); query(sql,rs->..,args..)->List, queryOne->Optional, update->rows, insert->Optional<Long>, batch(sql,List<Object[]>[,500])->int[] in 1 tx; inTransaction([TxMode.IMMEDIATE,]tx->..)(rollback on throw,tx dead after); updateExpecting(sql,rows,args..)->OptimisticLockException(DbException); IMMEDIATE=SQLite BEGIN IMMEDIATE(busyTimeout->DbException); ? params; close().
+jolt-db(java.sql): Db.open(jdbcUrl[,size=8,timeout=5s]).queryTimeout(30s).busyTimeout(5s); query(sql,rs->..,args..)->List, queryOne->Optional, update->rows, insert->Optional<Long>, batch(sql,List<Object[]>[,500])->int[] in 1 tx; inTransaction([TxMode.IMMEDIATE,]tx->..)(rollback on throw,tx dead after); updateExpecting(sql,rows,args..)->OptimisticLockException(DbException); IMMEDIATE=SQLite BEGIN IMMEDIATE(busyTimeout->DbException); ? params; close().
 Migrations.run(db,Path[,lockTimeout=30s])/runClasspath(db,"db/migrations"[,..]) apply V<n>__<name>.sql by number, 1 tx each, in jolt_schema_history(success,SHA-256 LF); returns applied; changed/dup/out-of-order/failed row->DbException; concurrent waits; ;-split SQL(no ?,quotes/$$/comments kept,no \ escapes), triggers need `-- jolt:delimiter //`.
-Migrations.runNamespace(db,ns,Path[,timeout])/runClasspathNamespace(db,ns,folder[,timeout]) apply per-namespace([a-z][a-z0-9_-]{0,63}) migrations in jolt_feature_schema_history(namespace,version) independently of jolt_schema_history.
+Migrations.runNamespace(db,ns,Path[,timeout])/runClasspathNamespace(db,ns,folder[,timeout]) apply per-ns([a-z][a-z0-9_-]{0,63}) migrations in jolt_feature_schema_history(namespace,version).

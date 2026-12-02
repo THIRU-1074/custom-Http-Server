@@ -13,6 +13,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -182,5 +183,30 @@ class McpTest {
                                 .build(),
                         HttpResponse.BodyHandlers.ofString());
         assertEquals(405, r.statusCode());
+    }
+
+    @Test
+    void asyncActionTaggedAsToolWorksViaMcpListAndCall() throws Exception {
+        server.close();
+        App app = Jolt.create();
+        app.action(
+                        "/jobs",
+                        Todo.class,
+                        (in, ctx) -> Map.of("job", ctx.step("run", String.class, in::title)))
+                .tool("Start job");
+        Mcp.expose(app, "/mcp", McpOptions.defaults());
+        server = app.listen(0);
+
+        String list = rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").body();
+        assertTrue(list.contains("\"name\":\"post_jobs\""), list);
+        assertTrue(list.contains("Start job"), list);
+
+        String call =
+                rpc("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":"
+                                + "{\"name\":\"post_jobs\",\"arguments\":{\"body\":{\"title\":\"migrate\"},\"query\":{\"wait\":\"5\"}}}}")
+                        .body();
+        assertTrue(call.contains("\"isError\":false"), call);
+        assertTrue(call.contains("done"), call);
+        assertTrue(call.contains("migrate"), call);
     }
 }
