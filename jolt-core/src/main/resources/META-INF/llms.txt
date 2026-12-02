@@ -1,6 +1,6 @@
 # Jolt
 
-Zero-dependency Java 21 HTTP micro-framework. Express-style routing, virtual threads, built-in JSON. Group in.jolt. Modules: jolt-core, jolt-auth (JWT/Basic), jolt-mcp (MCP bridge).
+Zero-dependency Java 21 HTTP micro-framework. Express-style routing, virtual threads, built-in JSON. Group io.github.thiru-1074. Modules: jolt-core, jolt-auth (JWT/Basic), jolt-mcp (MCP bridge).
 
 ## Start
     App app = Jolt.create();              // or Jolt.create(JoltConfig.defaults().maxBodyBytes(1<<20))

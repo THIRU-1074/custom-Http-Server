@@ -12,7 +12,21 @@ app.listen(8080);
 
 ## Install
 
-Jolt is published through [JitPack](https://jitpack.io) (not yet on Maven Central, see [Roadmap](#roadmap)). Current release: `v0.5.0`.
+Jolt is published through [JitPack](https://jitpack.io) and prepared for Maven Central (finalizing in [#36](https://github.com/THIRU-1074/custom-Http-Server/issues/36)). Current release: `v0.5.1`.
+
+Maven Central coordinates (`0.5.1`+):
+
+```xml
+<dependencies>
+  <dependency>
+    <groupId>io.github.thiru-1074</groupId>
+    <artifactId>jolt-core</artifactId>
+    <version>0.5.1</version>
+  </dependency>
+</dependencies>
+```
+
+JitPack coordinates (`v0.5.1`):
 
 ```xml
 <repositories>
@@ -26,7 +40,7 @@ Jolt is published through [JitPack](https://jitpack.io) (not yet on Maven Centra
   <dependency>
     <groupId>com.github.THIRU-1074.custom-Http-Server</groupId>
     <artifactId>jolt-core</artifactId>
-    <version>v0.5.0</version>
+    <version>v0.5.1</version>
   </dependency>
 </dependencies>
 ```
