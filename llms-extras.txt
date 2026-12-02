@@ -57,6 +57,7 @@ app.use(RequestId.middleware()): keeps X-Request-Id if [A-Za-z0-9._-]{1,64}, els
 ## Dev and tooling
 JoltTest captures res.sse()/res.stream(): result.events()(List<JoltTest.Event(name,data,id)>), text()/bytes(); call.maxEvents(n) throws IOException on n+1, call.timeout(Duration) drops+interrupts; throw post-start keeps status/output in result.streamError(); WS stays 501.
 jolt-dev(dep): DevMain calls Dev.run("app.Main",Path.of("target/classes")); run mvn -q compile exec:exec -Dexec.executable=java "-Dexec.args=-cp %classpath app.DevMain"(not exec:java), recompile restarts; child gets JOLT_DEV=1; app.use(DevErrors.page(app)) first renders unmapped non-HttpException HTML when JOLT_DEV|-Djolt.dev=true.
+Dev.hotSwap(HotSwapOptions.of(factoryClass,srcDir)[.port(0)][.discoveryFile(p)][.emitContracts(ts,llms)][.debounce(150ms)][.classpath(cp)]) compiles+swaps App in-JVM on .java edits/POST /_jolt/dev/reload, serves GET /_jolt/dev/status(HotSwapStatus/DevDiagnostic), keeps last-good App on error.
 mvn archetype:generate -DarchetypeGroupId=com.github.THIRU-1074.custom-Http-Server -DarchetypeArtifactId=jolt-archetype -DarchetypeVersion=<tag> -DarchetypeRepository=https://jitpack.io scaffolds Jolt app(pom,Main,JoltTest,llms.txt,AGENTS.md).
 
 ## Modules
