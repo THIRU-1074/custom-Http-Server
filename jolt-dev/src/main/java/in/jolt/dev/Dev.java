@@ -59,6 +59,11 @@ public final class Dev {
         return new Session(mainClass, jvmArgs, launcher, watchDirs);
     }
 
+    /** Starts an in-JVM incremental hot-swap server on loopback with the given options. */
+    public static HotSwapServer hotSwap(HotSwapOptions options) {
+        return HotSwapServer.start(options);
+    }
+
     static String classpath(String javaClassPath, String override) {
         if (override != null && !override.isBlank()) return override;
         if (javaClassPath.contains("plexus-classworlds")) {
