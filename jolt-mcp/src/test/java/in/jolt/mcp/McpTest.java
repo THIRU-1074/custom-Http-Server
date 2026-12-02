@@ -7,13 +7,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import in.jolt.App;
 import in.jolt.HttpException;
 import in.jolt.Jolt;
+import in.jolt.JsonMapper;
+import in.jolt.PlanApply;
+import in.jolt.PlanContext;
+import in.jolt.Request;
 import in.jolt.Server;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -208,5 +214,83 @@ class McpTest {
         assertTrue(call.contains("\"isError\":false"), call);
         assertTrue(call.contains("done"), call);
         assertTrue(call.contains("migrate"), call);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void previewableToolAdvertisesSchemaAndSupportsDryRunThenConfirmToken() throws Exception {
+        server.close();
+        List<String> persisted = new CopyOnWriteArrayList<>();
+        App app = Jolt.create();
+        JsonMapper mapper = app.config().jsonMapper();
+        app.use(PlanApply.hmacSha256("0123456789abcdef0123456789abcdef").requireConfirmation());
+        app.post(
+                        "/orders",
+                        Todo.class,
+                        (params, body) -> {
+                            PlanContext ctx = PlanApply.of((Request) params);
+                            ctx.effect("order.create", body.title());
+                            if (!ctx.isDryRun()) {
+                                persisted.add(body.title());
+                            }
+                            return Map.of("title", body.title(), "committed", !ctx.isDryRun());
+                        })
+                .previewable()
+                .tool("Create an order");
+        Mcp.expose(app, "/mcp", McpOptions.defaults());
+        server = app.listen(0);
+
+        String list = rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").body();
+        assertTrue(list.contains("\"name\":\"post_orders\""), list);
+        assertTrue(list.contains("\"dryRun\""), list);
+        assertTrue(list.contains("\"confirmToken\""), list);
+
+        String dryCall =
+                rpc("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":"
+                                + "{\"name\":\"post_orders\",\"arguments\":{\"body\":{\"title\":\"buy\"},\"dryRun\":true}}}")
+                        .body();
+        Map<?, ?> dryRpc = mapper.read(dryCall.getBytes(), Map.class);
+        Map<?, ?> dryResult = (Map<?, ?>) dryRpc.get("result");
+        assertEquals(Boolean.FALSE, dryResult.get("isError"), dryCall);
+        assertTrue(persisted.isEmpty());
+
+        List<?> content = (List<?>) dryResult.get("content");
+        String text = String.valueOf(((Map<?, ?>) content.get(0)).get("text"));
+        Map<?, ?> plan = mapper.read(text.getBytes(), Map.class);
+        assertEquals(Boolean.TRUE, plan.get("dryRun"));
+        String token = (String) plan.get("confirmToken");
+        assertTrue(token != null && !token.isBlank());
+
+        String applyCall =
+                rpc("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
+                                + "{\"name\":\"post_orders\",\"arguments\":{\"body\":{\"title\":\"buy\"},\"confirmToken\":\""
+                                + token
+                                + "\"}}}")
+                        .body();
+        Map<?, ?> applyRpc = mapper.read(applyCall.getBytes(), Map.class);
+        Map<?, ?> applyResult = (Map<?, ?>) applyRpc.get("result");
+        assertEquals(Boolean.FALSE, applyResult.get("isError"), applyCall);
+        assertEquals(List.of("buy"), persisted);
+
+        String badTokenCall =
+                rpc("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":"
+                                + "{\"name\":\"post_orders\",\"arguments\":{\"body\":{\"title\":\"buy\"},\"confirmToken\":\"bad\\r\\ntok\"}}}")
+                        .body();
+        assertTrue(badTokenCall.contains("\"code\":-32602"), badTokenCall);
+    }
+
+    @Test
+    void nonPreviewableToolRejectsDryRunAndConfirmTokenWithInvalidParams() throws Exception {
+        String dry =
+                rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":"
+                                + "{\"name\":\"post_todos\",\"arguments\":{\"body\":{\"title\":\"x\"},\"dryRun\":true}}}")
+                        .body();
+        assertTrue(dry.contains("\"code\":-32602"), dry);
+
+        String tok =
+                rpc("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":"
+                                + "{\"name\":\"post_todos\",\"arguments\":{\"body\":{\"title\":\"x\"},\"confirmToken\":\"abc\"}}}")
+                        .body();
+        assertTrue(tok.contains("\"code\":-32602"), tok);
     }
 }
