@@ -348,6 +348,17 @@ public class Router {
         return this;
     }
 
+    /** Records the response body type for the most recently registered route. */
+    public Router returns(Class<?> outputType) {
+        Objects.requireNonNull(outputType, "outputType");
+        if (specs.isEmpty()) {
+            throw new IllegalStateException("returns() must follow a route registration");
+        }
+        int last = specs.size() - 1;
+        specs.set(last, specs.get(last).withOutputType(outputType));
+        return this;
+    }
+
     /**
      * Serves WebSocket connections at {@code path} (a GET route, so middleware such as
      * authentication runs before the upgrade). Needs a live server, not {@code JoltTest}.

@@ -45,6 +45,7 @@ public final class App extends Router {
     private final Health health = new Health();
     private final List<Server.Hook> hooks = new ArrayList<>();
     private boolean listening;
+    private volatile boolean agentMapExposed;
     private final Tasks tasks = new Tasks();
 
     private final ConnectionHandler.Dispatcher dispatcher =
@@ -220,9 +221,9 @@ public final class App extends Router {
         return codecs;
     }
 
-    /** Minimal OpenAPI 3.1 JSON describing the registered routes. */
+    /** OpenAPI 3.1 JSON describing the registered routes and typed contracts. */
     public String openApi() {
-        return OpenApi.generate(routes(), "Jolt API");
+        return OpenApi.generateSpecs(routeSpecs(), "Jolt API");
     }
 
     /** Opt-in introspection: {@code GET /_jolt/routes} and {@code GET /_jolt/openapi.json}. */
@@ -233,6 +234,28 @@ public final class App extends Router {
                 (req, res) ->
                         res.send(openApi().getBytes(StandardCharsets.UTF_8))
                                 .header("Content-Type", "application/json; charset=utf-8"));
+        return this;
+    }
+
+    /** Opt-in agent route map at {@code GET /.well-known/llms.txt}; idempotent. */
+    public App exposeAgentMap() {
+        return exposeAgentMap("Jolt App");
+    }
+
+    /**
+     * Opt-in agent route map at {@code GET /.well-known/llms.txt} with {@code title}; idempotent.
+     */
+    public synchronized App exposeAgentMap(String title) {
+        Objects.requireNonNull(title, "title");
+        if (agentMapExposed) {
+            return this;
+        }
+        agentMapExposed = true;
+        get(
+                "/.well-known/llms.txt",
+                (req, res) ->
+                        res.send(Contracts.llmsTxt(this, title).getBytes(StandardCharsets.UTF_8))
+                                .header("Content-Type", "text/plain; charset=utf-8"));
         return this;
     }
 

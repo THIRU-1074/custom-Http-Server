@@ -11,6 +11,7 @@ public final class RouteSpec {
     private final String capability;
     private final Class<?> inputType;
     private final OutcomeMap<?> outcomes;
+    private final Class<?> outputType;
 
     RouteSpec(
             String method,
@@ -19,12 +20,24 @@ public final class RouteSpec {
             String capability,
             Class<?> inputType,
             OutcomeMap<?> outcomes) {
+        this(method, path, tool, capability, inputType, outcomes, null);
+    }
+
+    RouteSpec(
+            String method,
+            String path,
+            String tool,
+            String capability,
+            Class<?> inputType,
+            OutcomeMap<?> outcomes,
+            Class<?> outputType) {
         this.method = method;
         this.path = path;
         this.tool = tool;
         this.capability = capability;
         this.inputType = inputType;
         this.outcomes = outcomes;
+        this.outputType = outputType;
     }
 
     public String method() {
@@ -51,12 +64,20 @@ public final class RouteSpec {
         return outcomes;
     }
 
+    public Class<?> outputType() {
+        return outputType;
+    }
+
     RouteSpec withPath(String newPath) {
-        return new RouteSpec(method, newPath, tool, capability, inputType, outcomes);
+        return new RouteSpec(method, newPath, tool, capability, inputType, outcomes, outputType);
     }
 
     RouteSpec withTool(String newTool) {
-        return new RouteSpec(method, path, newTool, capability, inputType, outcomes);
+        return new RouteSpec(method, path, newTool, capability, inputType, outcomes, outputType);
+    }
+
+    RouteSpec withOutputType(Class<?> newOutputType) {
+        return new RouteSpec(method, path, tool, capability, inputType, outcomes, newOutputType);
     }
 
     @Override
@@ -72,12 +93,13 @@ public final class RouteSpec {
                 && Objects.equals(tool, other.tool)
                 && Objects.equals(capability, other.capability)
                 && Objects.equals(inputType, other.inputType)
-                && Objects.equals(outcomes, other.outcomes);
+                && Objects.equals(outcomes, other.outcomes)
+                && Objects.equals(outputType, other.outputType);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(method, path, tool, capability, inputType, outcomes);
+        return Objects.hash(method, path, tool, capability, inputType, outcomes, outputType);
     }
 
     @Override
@@ -94,6 +116,8 @@ public final class RouteSpec {
                 + inputType
                 + ", outcomes="
                 + outcomes
+                + ", outputType="
+                + outputType
                 + "]";
     }
 }

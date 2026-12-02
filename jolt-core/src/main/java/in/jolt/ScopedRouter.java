@@ -146,6 +146,16 @@ public final class ScopedRouter<C> {
         return this;
     }
 
+    /** Records the response body type for the most recently registered route. */
+    public ScopedRouter<C> returns(Class<?> outputType) {
+        Objects.requireNonNull(outputType, "outputType");
+        if (!hasOwnRoute) {
+            throw new IllegalStateException("returns() must follow a route registration");
+        }
+        router.returns(outputType);
+        return this;
+    }
+
     private ScopedRouter<C> register(
             String method,
             String path,
