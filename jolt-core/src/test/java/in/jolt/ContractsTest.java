@@ -268,6 +268,39 @@ class ContractsTest {
     }
 
     @Test
+    void exposeAgentMapGuardProtectsEndpoint() {
+        Middleware guard =
+                (req, res, next) -> {
+                    if (!"secret".equals(req.header("X-Agent-Key"))) {
+                        res.status(403).text("forbidden");
+                        return;
+                    }
+                    next.run();
+                };
+        App app = Jolt.create();
+        app.get("/shows", (req, res) -> res.json(new ShowList(List.of()))).returns(ShowList.class);
+        app.exposeAgentMap(guard);
+        app.exposeAgentMap("Ignored", (req, res, next) -> res.status(401).text("ignored"));
+
+        JoltTest t = JoltTest.of(app);
+        t.get("/.well-known/llms.txt").expect(403).body("forbidden");
+        t.get("/.well-known/llms.txt")
+                .header("X-Agent-Key", "secret")
+                .expect(200)
+                .body(Contracts.llmsTxt(app));
+
+        App titled = Jolt.create();
+        titled.get("/ping", (req, res) -> res.text("pong"));
+        titled.exposeAgentMap("Protected Map", guard);
+        JoltTest t2 = JoltTest.of(titled);
+        t2.get("/.well-known/llms.txt").expect(403);
+        t2.get("/.well-known/llms.txt")
+                .header("X-Agent-Key", "secret")
+                .expect(200)
+                .body(Contracts.llmsTxt(titled, "Protected Map"));
+    }
+
+    @Test
     void writeCreatesFilesAndAvoidsUnchangedChurn(@TempDir Path tempDir) throws IOException {
         App app = Jolt.create();
         app.get("/shows", (req, res) -> res.json(new ShowList(List.of()))).returns(ShowList.class);

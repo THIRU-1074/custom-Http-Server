@@ -32,7 +32,7 @@ public class Router {
         List<Route> all = new ArrayList<>(defs);
         for (Mount m : mounts) {
             for (Route r : m.router.routes()) {
-                all.add(new Route(r.method(), m.prefix + r.path(), r.tool()));
+                all.add(new Route(r.method(), joinPath(m.prefix, r.path()), r.tool()));
             }
         }
         return List.copyOf(all);
@@ -43,10 +43,23 @@ public class Router {
         List<RouteSpec> all = new ArrayList<>(specs);
         for (Mount m : mounts) {
             for (RouteSpec s : m.router.routeSpecs()) {
-                all.add(s.withPath(m.prefix + s.path()));
+                all.add(s.withPath(joinPath(m.prefix, s.path())));
             }
         }
         return List.copyOf(all);
+    }
+
+    static String joinPath(String prefix, String path) {
+        return prefix.isEmpty() ? path : (path.equals("/") ? prefix : prefix + path);
+    }
+
+    void stampFeature(String featureName) {
+        for (int i = 0; i < specs.size(); i++) {
+            specs.set(i, specs.get(i).withFeature(featureName));
+        }
+        for (Mount m : mounts) {
+            m.router.stampFeature(featureName);
+        }
     }
 
     public Router get(String path, Handler h) {

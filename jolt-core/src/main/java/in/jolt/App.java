@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /** An HTTP application: a {@link Router} that can listen on a port. */
 public final class App extends Router {
@@ -36,7 +37,13 @@ public final class App extends Router {
 
     private record Entry(long order, ErrorMapper.WithRequest<?> mapper) {}
 
+    private record MethodPath(String method, String path) {}
+
+    private static final Pattern FEATURE_NAME = Pattern.compile("[a-z][a-z0-9_-]{0,63}");
+
     private final Map<Class<?>, Entry> mappers = new ConcurrentHashMap<>();
+    private final Map<Class<?>, String> errorMapperOwners = new ConcurrentHashMap<>();
+    private final List<FeatureInfo> registeredFeatures = new ArrayList<>();
     private volatile Views views;
     private volatile List<BodyCodec> codecs = List.of();
     private final AtomicLong registrations = new AtomicLong();
@@ -123,6 +130,134 @@ public final class App extends Router {
         Objects.requireNonNull(mapper, "mapper");
         mappers.put(type, new Entry(registrations.getAndIncrement(), mapper));
         return this;
+    }
+
+    void checkFeatureErrorMapper(String featureName, Class<?> type) {
+        Objects.requireNonNull(type, "type");
+        String owner = errorMapperOwners.get(type);
+        if (owner != null && !owner.equals(featureName)) {
+            throw new IllegalStateException(
+                    "Error mapper for "
+                            + type.getName()
+                            + " is already registered by feature '"
+                            + owner
+                            + "'");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    <E> void registerFeatureErrorMapper(
+            String featureName, Class<E> type, ErrorMapper.WithRequest<?> mapper) {
+        checkFeatureErrorMapper(featureName, type);
+        errorMapperOwners.put(type, featureName);
+        onError(type, (ErrorMapper.WithRequest<E>) mapper);
+    }
+
+    /** Registers one or more vertical {@link Feature} slices on this application. */
+    public synchronized App feature(Feature... features) {
+        Objects.requireNonNull(features, "features");
+        for (Feature f : features) {
+            Objects.requireNonNull(f, "feature");
+        }
+        for (Feature f : features) {
+            registerFeature(f);
+        }
+        return this;
+    }
+
+    /** Metadata for all registered vertical {@link Feature} slices in registration order. */
+    public synchronized List<FeatureInfo> features() {
+        return List.copyOf(registeredFeatures);
+    }
+
+    private void registerFeature(Feature feature) {
+        String name = feature.name();
+        if (name == null || !FEATURE_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException(
+                    "Invalid feature name (must match [a-z][a-z0-9_-]{0,63}): " + name);
+        }
+        String basePath = normalizeFeatureBasePath(feature.basePath());
+        for (FeatureInfo existing : registeredFeatures) {
+            if (existing.name().equals(name)) {
+                throw new IllegalStateException("Duplicate feature name: " + name);
+            }
+            if (basePathsOverlap(basePath, existing.basePath())) {
+                throw new IllegalStateException(
+                        "Feature '"
+                                + name
+                                + "' basePath '"
+                                + basePath
+                                + "' overlaps with feature '"
+                                + existing.name()
+                                + "' basePath '"
+                                + existing.basePath()
+                                + "'");
+            }
+        }
+
+        Router sub = new Router();
+        FeatureContext ctx = new FeatureContext(this, name, basePath, sub);
+        feature.register(ctx);
+        sub.stampFeature(name);
+
+        String mountPrefix = basePath.equals("/") ? "" : basePath;
+        List<RouteSpec> prefixedSpecs = new ArrayList<>();
+        Set<MethodPath> existingRoutes = new HashSet<>();
+        for (RouteSpec existing : routeSpecs()) {
+            existingRoutes.add(
+                    new MethodPath(existing.method(), normalizeRoutePath(existing.path())));
+        }
+        for (RouteSpec spec : sub.routeSpecs()) {
+            RouteSpec prefixed = spec.withPath(Router.joinPath(mountPrefix, spec.path()));
+            MethodPath mp = new MethodPath(prefixed.method(), normalizeRoutePath(prefixed.path()));
+            if (!existingRoutes.add(mp)) {
+                throw new IllegalStateException(
+                        "Route collision for "
+                                + prefixed.method()
+                                + " "
+                                + prefixed.path()
+                                + " in feature '"
+                                + name
+                                + "'");
+            }
+            prefixedSpecs.add(prefixed);
+        }
+
+        ctx.commit();
+        use(basePath, sub);
+        registeredFeatures.add(
+                new FeatureInfo(name, basePath, feature.migrationsPath(), prefixedSpecs));
+    }
+
+    private static String normalizeFeatureBasePath(String raw) {
+        Objects.requireNonNull(raw, "basePath");
+        if (!raw.startsWith("/")) {
+            throw new IllegalArgumentException("Feature basePath must start with '/': " + raw);
+        }
+        if (raw.contains("..")) {
+            throw new IllegalArgumentException("Feature basePath must not contain '..': " + raw);
+        }
+        String p = raw;
+        while (p.length() > 1 && p.endsWith("/")) {
+            p = p.substring(0, p.length() - 1);
+        }
+        return p;
+    }
+
+    private static boolean basePathsOverlap(String a, String b) {
+        return a.equals(b)
+                || a.equals("/")
+                || b.equals("/")
+                || a.startsWith(b + "/")
+                || b.startsWith(a + "/");
+    }
+
+    private static String normalizeRoutePath(String path) {
+        String p = path;
+        while (p.length() > 1 && p.endsWith("/")) {
+            p = p.substring(0, p.length() - 1);
+        }
+        return p;
     }
 
     /**
@@ -239,23 +374,42 @@ public final class App extends Router {
 
     /** Opt-in agent route map at {@code GET /.well-known/llms.txt}; idempotent. */
     public App exposeAgentMap() {
-        return exposeAgentMap("Jolt App");
+        return exposeAgentMap("Jolt App", null);
+    }
+
+    /**
+     * Opt-in agent route map at {@code GET /.well-known/llms.txt} with {@code guard}; idempotent.
+     */
+    public App exposeAgentMap(Middleware guard) {
+        return exposeAgentMap("Jolt App", guard);
     }
 
     /**
      * Opt-in agent route map at {@code GET /.well-known/llms.txt} with {@code title}; idempotent.
      */
-    public synchronized App exposeAgentMap(String title) {
+    public App exposeAgentMap(String title) {
+        return exposeAgentMap(title, null);
+    }
+
+    /**
+     * Opt-in agent route map at {@code GET /.well-known/llms.txt} with {@code title} and optional
+     * {@code guard}; idempotent.
+     */
+    public synchronized App exposeAgentMap(String title, Middleware guard) {
         Objects.requireNonNull(title, "title");
         if (agentMapExposed) {
             return this;
         }
         agentMapExposed = true;
-        get(
-                "/.well-known/llms.txt",
+        Handler map =
                 (req, res) ->
                         res.send(Contracts.llmsTxt(this, title).getBytes(StandardCharsets.UTF_8))
-                                .header("Content-Type", "text/plain; charset=utf-8"));
+                                .header("Content-Type", "text/plain; charset=utf-8");
+        if (guard == null) {
+            get("/.well-known/llms.txt", map);
+        } else {
+            get("/.well-known/llms.txt", guard, map);
+        }
         return this;
     }
 
@@ -386,6 +540,39 @@ public final class App extends Router {
         if (d.isNegative() || d.isZero()) {
             throw new IllegalArgumentException(what + " must be positive");
         }
+    }
+
+    synchronized void validateHealth(String name, Supplier<Boolean> check, Duration timeout) {
+        health.validate(name, check, timeout);
+    }
+
+    synchronized void validateHook(Runnable start, Runnable stop) {
+        if (listening) {
+            throw new IllegalStateException("Lifecycle hooks must be registered before listen()");
+        }
+        if (start == null && stop == null) {
+            throw new NullPointerException("hook");
+        }
+    }
+
+    synchronized void validateEvery(String name, Duration period, Runnable body) {
+        requirePositive(period, "period");
+        validateSchedule(name, body);
+    }
+
+    synchronized void validateAfter(String name, Duration delay, Runnable body) {
+        Objects.requireNonNull(delay, "delay");
+        if (delay.isNegative()) {
+            throw new IllegalArgumentException("delay must not be negative");
+        }
+        validateSchedule(name, body);
+    }
+
+    private void validateSchedule(String name, Runnable body) {
+        if (listening) {
+            throw new IllegalStateException("Tasks must be registered before listen()");
+        }
+        tasks.validate(name, body);
     }
 
     private synchronized App schedule(String name, Duration delay, Duration period, Runnable body) {

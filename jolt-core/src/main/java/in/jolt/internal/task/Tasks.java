@@ -23,15 +23,22 @@ public final class Tasks {
 
     /** Registers a task. {@code period} is {@code null} for a one-shot. */
     public Task add(String name, Duration delay, Duration period, Runnable body) {
-        Objects.requireNonNull(body, "task");
-        if (!NAME.matcher(name).matches()) {
-            throw new IllegalArgumentException("Task name must match " + NAME.pattern());
-        }
+        validate(name, body);
         Task task = new Task(name, delay, period, body);
         if (tasks.putIfAbsent(name, task) != null) {
             throw new IllegalArgumentException("Duplicate task name " + name);
         }
         return task;
+    }
+
+    public void validate(String name, Runnable body) {
+        Objects.requireNonNull(body, "task");
+        if (!NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("Task name must match " + NAME.pattern());
+        }
+        if (tasks.containsKey(name)) {
+            throw new IllegalArgumentException("Duplicate task name " + name);
+        }
     }
 
     /** A task name that is not taken yet. */

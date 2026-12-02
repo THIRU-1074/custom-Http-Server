@@ -83,6 +83,17 @@ public final class AppMetrics {
         register(name, help, Map.of(), new Series("", c, null), true);
     }
 
+    void counter(String name, String help, Map<String, String> labels, Counter c) {
+        register(name, help, labels, new Series(format(labels), c, null), true);
+    }
+
+    synchronized String validate(
+            String name, String help, Map<String, String> labels, boolean counter) {
+        String formattedLabels = format(labels);
+        checkRegistration(name, help, formattedLabels, counter);
+        return formattedLabels;
+    }
+
     /**
      * Registers a gauge read on every scrape. A supplier that throws is left out of that scrape.
      *
@@ -105,6 +116,17 @@ public final class AppMetrics {
 
     private synchronized void register(
             String name, String help, Map<String, String> labels, Series s, boolean counter) {
+        checkRegistration(name, help, s.labels, counter);
+        Family f = families.get(name);
+        if (f == null) {
+            f = new Family(help, counter);
+            families.put(name, f);
+        }
+        f.series.add(s);
+    }
+
+    private void checkRegistration(
+            String name, String help, String formattedLabels, boolean counter) {
         if (name == null || !NAME.matcher(name).matches() || name.startsWith("jolt_")) {
             throw new IllegalArgumentException(
                     "Invalid metric name (letters, digits, '_' and ':'; not jolt_*): " + name);
@@ -117,14 +139,9 @@ public final class AppMetrics {
             throw new IllegalStateException(
                     "Metric " + name + " is already registered as a " + kind(f.counter));
         }
-        if (f != null && f.series.stream().anyMatch(o -> o.labels.equals(s.labels))) {
-            throw new IllegalStateException("Metric already registered: " + name + s.labels);
+        if (f != null && f.series.stream().anyMatch(o -> o.labels.equals(formattedLabels))) {
+            throw new IllegalStateException("Metric already registered: " + name + formattedLabels);
         }
-        if (f == null) {
-            f = new Family(help, counter);
-            families.put(name, f);
-        }
-        f.series.add(s);
     }
 
     private static String kind(boolean counter) {

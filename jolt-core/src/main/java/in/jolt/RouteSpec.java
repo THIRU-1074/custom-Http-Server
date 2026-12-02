@@ -12,6 +12,7 @@ public final class RouteSpec {
     private final Class<?> inputType;
     private final OutcomeMap<?> outcomes;
     private final Class<?> outputType;
+    private final String feature;
 
     RouteSpec(
             String method,
@@ -20,7 +21,7 @@ public final class RouteSpec {
             String capability,
             Class<?> inputType,
             OutcomeMap<?> outcomes) {
-        this(method, path, tool, capability, inputType, outcomes, null);
+        this(method, path, tool, capability, inputType, outcomes, null, null);
     }
 
     RouteSpec(
@@ -31,6 +32,18 @@ public final class RouteSpec {
             Class<?> inputType,
             OutcomeMap<?> outcomes,
             Class<?> outputType) {
+        this(method, path, tool, capability, inputType, outcomes, outputType, null);
+    }
+
+    RouteSpec(
+            String method,
+            String path,
+            String tool,
+            String capability,
+            Class<?> inputType,
+            OutcomeMap<?> outcomes,
+            Class<?> outputType,
+            String feature) {
         this.method = method;
         this.path = path;
         this.tool = tool;
@@ -38,6 +51,7 @@ public final class RouteSpec {
         this.inputType = inputType;
         this.outcomes = outcomes;
         this.outputType = outputType;
+        this.feature = feature;
     }
 
     public String method() {
@@ -68,16 +82,29 @@ public final class RouteSpec {
         return outputType;
     }
 
+    /** Owning vertical feature slice name, or {@code null} when registered outside a feature. */
+    public String feature() {
+        return feature;
+    }
+
     RouteSpec withPath(String newPath) {
-        return new RouteSpec(method, newPath, tool, capability, inputType, outcomes, outputType);
+        return new RouteSpec(
+                method, newPath, tool, capability, inputType, outcomes, outputType, feature);
     }
 
     RouteSpec withTool(String newTool) {
-        return new RouteSpec(method, path, newTool, capability, inputType, outcomes, outputType);
+        return new RouteSpec(
+                method, path, newTool, capability, inputType, outcomes, outputType, feature);
     }
 
     RouteSpec withOutputType(Class<?> newOutputType) {
-        return new RouteSpec(method, path, tool, capability, inputType, outcomes, newOutputType);
+        return new RouteSpec(
+                method, path, tool, capability, inputType, outcomes, newOutputType, feature);
+    }
+
+    RouteSpec withFeature(String newFeature) {
+        return new RouteSpec(
+                method, path, tool, capability, inputType, outcomes, outputType, newFeature);
     }
 
     @Override
@@ -94,12 +121,14 @@ public final class RouteSpec {
                 && Objects.equals(capability, other.capability)
                 && Objects.equals(inputType, other.inputType)
                 && Objects.equals(outcomes, other.outcomes)
-                && Objects.equals(outputType, other.outputType);
+                && Objects.equals(outputType, other.outputType)
+                && Objects.equals(feature, other.feature);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(method, path, tool, capability, inputType, outcomes, outputType);
+        return Objects.hash(
+                method, path, tool, capability, inputType, outcomes, outputType, feature);
     }
 
     @Override
@@ -118,6 +147,8 @@ public final class RouteSpec {
                 + outcomes
                 + ", outputType="
                 + outputType
+                + ", feature="
+                + feature
                 + "]";
     }
 }
