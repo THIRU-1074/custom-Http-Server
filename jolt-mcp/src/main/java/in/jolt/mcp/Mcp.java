@@ -6,7 +6,7 @@ import in.jolt.HttpStatus;
 import in.jolt.JsonMapper;
 import in.jolt.Request;
 import in.jolt.Response;
-import in.jolt.Route;
+import in.jolt.RouteSpec;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -93,10 +93,10 @@ public final class Mcp {
         }
     }
 
-    private Map<String, String> toolNames(List<Route> tools) {
+    private Map<String, String> toolNames(List<RouteSpec> tools) {
         Map<String, String> names = new LinkedHashMap<>();
         Set<String> used = new HashSet<>();
-        for (Route r : tools) {
+        for (RouteSpec r : tools) {
             StringBuilder n = new StringBuilder(r.method().toLowerCase());
             for (String seg : r.path().split("/")) {
                 if (!seg.isEmpty()) {
@@ -112,16 +112,16 @@ public final class Mcp {
         return names;
     }
 
-    private List<Route> tools() {
-        return app.routes().stream().filter(r -> r.tool() != null).toList();
+    private List<RouteSpec> tools() {
+        return app.routeSpecs().stream().filter(r -> r.tool() != null).toList();
     }
 
     private List<Object> listTools() {
-        List<Route> tools = tools();
+        List<RouteSpec> tools = tools();
         List<Object> out = new ArrayList<>();
         int i = 0;
         for (String name : toolNames(tools).keySet()) {
-            Route r = tools.get(i++);
+            RouteSpec r = tools.get(i++);
             Map<String, Object> props = new LinkedHashMap<>();
             List<String> required = new ArrayList<>();
             for (String p : pathParams(r.path())) {
@@ -131,6 +131,14 @@ public final class Mcp {
             props.put("query", Map.of("type", "object", "description", "Query parameters"));
             if (BODY_METHODS.contains(r.method())) {
                 props.put("body", Map.of("type", "object", "description", "JSON request body"));
+            }
+            if (r.previewable()) {
+                props.put(
+                        "dryRun",
+                        Map.of("type", "boolean", "description", "Preview without committing"));
+                props.put(
+                        "confirmToken",
+                        Map.of("type", "string", "description", "Signed token from dryRun"));
             }
             out.add(
                     Map.of(
@@ -146,19 +154,32 @@ public final class Mcp {
     }
 
     private Map<String, Object> callTool(Request outer, Object id, Map<?, ?> params) {
-        List<Route> tools = tools();
+        List<RouteSpec> tools = tools();
         Map<String, String> names = toolNames(tools);
         String target = names.get(String.valueOf(params.get("name")));
         if (target == null) {
             return error(id, -32602, "Unknown tool: " + params.get("name"));
         }
-        Route route = null;
-        for (Route r : tools) {
+        RouteSpec route = null;
+        for (RouteSpec r : tools) {
             if ((r.method() + " " + r.path()).equals(target)) {
                 route = r;
             }
         }
         Map<?, ?> args = params.get("arguments") instanceof Map<?, ?> a ? a : Map.of();
+        if (args.containsKey("dryRun") || args.containsKey("confirmToken")) {
+            if (!route.previewable()) {
+                return error(id, -32602, "Tool is not previewable");
+            }
+            Object dryArg = args.get("dryRun");
+            if (dryArg != null && !(dryArg instanceof Boolean)) {
+                return error(id, -32602, "Invalid dryRun: must be a boolean");
+            }
+            Object tokArg = args.get("confirmToken");
+            if (tokArg != null && (!(tokArg instanceof String tok) || hasControlChars(tok))) {
+                return error(id, -32602, "Invalid confirmToken");
+            }
+        }
         StringBuilder path = new StringBuilder();
         for (String seg : route.path().split("/")) {
             if (seg.isEmpty()) {
@@ -166,10 +187,11 @@ public final class Mcp {
             }
             if (seg.startsWith(":")) {
                 Object v = args.get(seg.substring(1));
-                if (v == null || String.valueOf(v).contains("/")) {
+                String s = v == null ? null : String.valueOf(v);
+                if (s == null || s.contains("/") || hasControlChars(s)) {
                     return error(id, -32602, "Missing or invalid argument: " + seg.substring(1));
                 }
-                seg = String.valueOf(v);
+                seg = s;
             }
             path.append('/').append(seg);
         }
@@ -192,6 +214,12 @@ public final class Mcp {
             if (outer.header(h) != null) {
                 headers.put(h, outer.header(h));
             }
+        }
+        if (Boolean.TRUE.equals(args.get("dryRun"))) {
+            headers.put("Prefer", "dry-run");
+        }
+        if (args.get("confirmToken") instanceof String tok && !tok.isBlank()) {
+            headers.put("X-Confirm-Token", tok);
         }
         byte[] body = null;
         if (args.get("body") != null) {
@@ -226,6 +254,16 @@ public final class Mcp {
                         List.of(Map.of("type", "text", "text", text)),
                         "isError",
                         failed));
+    }
+
+    private static boolean hasControlChars(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x20 || c == 0x7f) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<String> pathParams(String path) {

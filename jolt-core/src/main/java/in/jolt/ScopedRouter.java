@@ -156,6 +156,15 @@ public final class ScopedRouter<C> {
         return this;
     }
 
+    /** Marks the most recently registered route as previewable for {@link PlanApply}. */
+    public ScopedRouter<C> previewable() {
+        if (!hasOwnRoute) {
+            throw new IllegalStateException("previewable() must follow a route registration");
+        }
+        router.previewable();
+        return this;
+    }
+
     private ScopedRouter<C> register(
             String method,
             String path,

@@ -54,6 +54,9 @@ public final class AgentMapEmitter {
                         .append(Schemas.compactType(spec.outputType(), names))
                         .append(']');
             }
+            if (spec.previewable()) {
+                sb.append(" [previewable]");
+            }
             if (spec.tool() != null && !spec.tool().isBlank()) {
                 sb.append(" - ").append(spec.tool());
             }

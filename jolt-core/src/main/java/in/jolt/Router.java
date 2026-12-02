@@ -372,6 +372,16 @@ public class Router {
         return this;
     }
 
+    /** Marks the most recently registered route as previewable for {@link PlanApply}. */
+    public Router previewable() {
+        if (specs.isEmpty()) {
+            throw new IllegalStateException("previewable() must follow a route registration");
+        }
+        int last = specs.size() - 1;
+        specs.set(last, specs.get(last).withPreviewable(true));
+        return this;
+    }
+
     /**
      * Serves WebSocket connections at {@code path} (a GET route, so middleware such as
      * authentication runs before the upgrade). Needs a live server, not {@code JoltTest}.

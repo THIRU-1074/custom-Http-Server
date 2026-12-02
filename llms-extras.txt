@@ -32,6 +32,7 @@ Contracts: router.returns(Class) sets outputType; Contracts.typescript(app), llm
 Feature slices: app.feature(Feature...) mounts name([a-z][a-z0-9_-]{0,63}) at basePath, rejects dup/overlapping basePath, route clashes & cross-feature onError(T); FeatureContext namespaces health/tasks(name.x) & metrics(name_x); app.features()->FeatureInfo; RouteSpec.feature() & [feature:name] in llms.txt.
 
 AsyncAction: app.action(p[,In][,AsyncActionOptions],fn).tool(..): POST(202/?wait/SSE,Idempotency-Key),GET /:id(?wait),/:id/events(Last-Event-ID),DELETE /:id; ActionContext(step,progress,isCancelled); resume/resumePending; DbActionStore.open(db).
+PlanApply: PlanApply.hmacSha256(s32+)(ttl,maxTokens,requireConfirmation,scope,clock); .previewable()(MCP dryRun/confirmToken); Prefer:dry-run->200{dryRun,previewStatus,preview,effects,confirmToken,expiresAt},X-Confirm-Token->live(409/422,missing->428); PlanApply.of(req)(isDryRun,effect); db.inDryRunTransaction([TxMode,]tx).
 
 ## Request
 req.queryAll("genre") all values in order(empty if absent); queryAll("id",Long.class) converts like query(n,Class)->400; query(n) stays first; also Params.

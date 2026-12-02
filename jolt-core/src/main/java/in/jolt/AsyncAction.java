@@ -720,8 +720,12 @@ public final class AsyncAction<I, O> {
                     } else {
                         LOG.log(
                                 System.Logger.Level.WARNING,
-                                "AsyncAction " + current.actionName() + " (" + id + ") failed",
-                                t);
+                                "AsyncAction "
+                                        + current.actionName()
+                                        + " ("
+                                        + id
+                                        + ") failed: "
+                                        + t.getClass().getName());
                         current =
                                 new StoredAction(
                                         id,

@@ -145,10 +145,29 @@ public final class Db implements Sql, AutoCloseable {
      * databases behave as DEFERRED.
      */
     public <T> T inTransaction(TxMode mode, Tx<T> tx) {
+        return runTx(mode, true, tx);
+    }
+
+    /**
+     * Runs {@code tx} on one connection and always rolls back (never commits), returning the
+     * computed preview. Any throwable also rolls back and is rethrown; checked exceptions are
+     * wrapped in {@link DbException}. Do not call this pool from inside {@code tx}.
+     */
+    public <T> T inDryRunTransaction(Tx<T> tx) {
+        return inDryRunTransaction(TxMode.DEFERRED, tx);
+    }
+
+    /** Like {@link #inDryRunTransaction(Tx)} with an explicit {@link TxMode}. */
+    public <T> T inDryRunTransaction(TxMode mode, Tx<T> tx) {
+        return runTx(mode, false, tx);
+    }
+
+    private <T> T runTx(TxMode mode, boolean commit, Tx<T> tx) {
         int t = queryTimeoutSeconds;
         return transact(
                 mode,
                 busyTimeout,
+                commit,
                 c -> {
                     ConnectionSql view = new ConnectionSql(c, t);
                     try {
@@ -160,6 +179,10 @@ public final class Db implements Sql, AutoCloseable {
     }
 
     <T> T transact(TxMode mode, Duration wait, ConnWork<T> work) {
+        return transact(mode, wait, true, work);
+    }
+
+    <T> T transact(TxMode mode, Duration wait, boolean commit, ConnWork<T> work) {
         Connection c = acquire();
         boolean broken = false;
         boolean manual = false;
@@ -170,8 +193,13 @@ public final class Db implements Sql, AutoCloseable {
             else c.setAutoCommit(false);
             begun = true;
             T result = work.run(c);
-            if (manual) exec(c, "COMMIT");
-            else c.commit();
+            if (commit) {
+                if (manual) exec(c, "COMMIT");
+                else c.commit();
+            } else {
+                if (manual) exec(c, "ROLLBACK");
+                else c.rollback();
+            }
             return result;
         } catch (Throwable e) {
             broken = ((!manual || begun) && !rollback(c, manual, e)) || connectionLost(c, e);

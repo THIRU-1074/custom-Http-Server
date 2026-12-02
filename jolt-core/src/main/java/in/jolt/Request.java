@@ -299,6 +299,10 @@ public final class Request implements Params {
         this.app = app;
     }
 
+    App joltApp() {
+        return app;
+    }
+
     /** IP address of the connected peer, or {@code null} when unknown. */
     public String remoteAddress() {
         return remoteAddress;
