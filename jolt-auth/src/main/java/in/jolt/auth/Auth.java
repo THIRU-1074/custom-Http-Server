@@ -48,7 +48,7 @@ public final class Auth {
         };
     }
 
-    private static Set<String> rolesOf(Object claims) {
+    static Set<String> rolesOf(Object claims) {
         Set<String> out = new HashSet<>();
         if (claims instanceof Map<?, ?> m) {
             add(out, m.get("role"));
