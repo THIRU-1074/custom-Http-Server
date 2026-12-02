@@ -26,6 +26,9 @@ public final class AgentMapEmitter {
             }
             anyRoute = true;
             sb.append("- ").append(spec.method()).append(' ').append(spec.path());
+            if (spec.feature() != null) {
+                sb.append(" [feature:").append(spec.feature()).append(']');
+            }
             if (spec.capability() != null) {
                 sb.append(" [auth:").append(spec.capability()).append(']');
             }

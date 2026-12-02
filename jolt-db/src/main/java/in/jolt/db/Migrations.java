@@ -47,6 +47,7 @@ public final class Migrations {
     private record Script(long version, String name, String file, String sql, String checksum) {}
 
     private static final Pattern FILE = Pattern.compile("V(\\d{1,18})__(.+)\\.sql");
+    private static final Pattern NAMESPACE = Pattern.compile("[a-z][a-z0-9_-]{0,63}");
     private static final String DELIMITER = "-- jolt:delimiter";
     private static final Pattern DOLLAR = Pattern.compile("\\$([A-Za-z_][A-Za-z0-9_]*)?\\$");
 
@@ -62,6 +63,57 @@ public final class Migrations {
 
     /** Like {@link #run(Db, Path)}, waiting up to {@code lockTimeout} for another runner. */
     public static List<Applied> run(Db db, Path dir, Duration lockTimeout) {
+        return apply(db, null, readDirectory(dir), lockTimeout);
+    }
+
+    /** Applies the pending migrations found in {@code dir} for {@code namespace}. */
+    public static List<Applied> runNamespace(Db db, String namespace, Path dir) {
+        return runNamespace(db, namespace, dir, DEFAULT_LOCK_TIMEOUT);
+    }
+
+    /**
+     * Like {@link #runNamespace(Db, String, Path)}, waiting up to {@code lockTimeout} for another
+     * runner.
+     */
+    public static List<Applied> runNamespace(
+            Db db, String namespace, Path dir, Duration lockTimeout) {
+        validateNamespace(namespace);
+        return apply(db, namespace, readDirectory(dir), lockTimeout);
+    }
+
+    /** Applies the pending migrations in a classpath folder, directory or jar. */
+    public static List<Applied> runClasspath(Db db, String folder) {
+        return runClasspath(db, folder, DEFAULT_LOCK_TIMEOUT);
+    }
+
+    /** Like {@link #runClasspath(Db, String)}, waiting up to {@code lockTimeout}. */
+    public static List<Applied> runClasspath(Db db, String folder, Duration lockTimeout) {
+        return apply(db, null, readClasspath(folder), lockTimeout);
+    }
+
+    /** Applies the pending migrations in a classpath folder for {@code namespace}. */
+    public static List<Applied> runClasspathNamespace(Db db, String namespace, String folder) {
+        return runClasspathNamespace(db, namespace, folder, DEFAULT_LOCK_TIMEOUT);
+    }
+
+    /**
+     * Like {@link #runClasspathNamespace(Db, String, String)}, waiting up to {@code lockTimeout}.
+     */
+    public static List<Applied> runClasspathNamespace(
+            Db db, String namespace, String folder, Duration lockTimeout) {
+        validateNamespace(namespace);
+        return apply(db, namespace, readClasspath(folder), lockTimeout);
+    }
+
+    private static void validateNamespace(String namespace) {
+        if (namespace == null || !NAMESPACE.matcher(namespace).matches()) {
+            throw new IllegalArgumentException(
+                    "Invalid migration namespace (must match ^[a-z][a-z0-9_-]{0,63}$): "
+                            + namespace);
+        }
+    }
+
+    private static List<Source> readDirectory(Path dir) {
         List<Source> sources = new ArrayList<>();
         try (var files = Files.list(dir)) {
             for (Path p : files.toList()) {
@@ -72,16 +124,10 @@ public final class Migrations {
         } catch (IOException e) {
             throw new DbException("cannot read migrations in " + dir + ": " + e.getMessage(), e);
         }
-        return apply(db, sources, lockTimeout);
+        return sources;
     }
 
-    /** Applies the pending migrations in a classpath folder, directory or jar. */
-    public static List<Applied> runClasspath(Db db, String folder) {
-        return runClasspath(db, folder, DEFAULT_LOCK_TIMEOUT);
-    }
-
-    /** Like {@link #runClasspath(Db, String)}, waiting up to {@code lockTimeout}. */
-    public static List<Applied> runClasspath(Db db, String folder, Duration lockTimeout) {
+    private static List<Source> readClasspath(String folder) {
         String base = folder.replaceAll("^/+|/+$", "");
         ClassLoader loader = Thread.currentThread().getContextClassLoader();
         if (loader == null) loader = Migrations.class.getClassLoader();
@@ -99,7 +145,7 @@ public final class Migrations {
         if (sources.isEmpty()) {
             throw new DbException("no migrations on the classpath in " + folder);
         }
-        return apply(db, sources, lockTimeout);
+        return sources;
     }
 
     private static void readUrl(URL url, String base, List<Source> out, Set<Path> jars)
@@ -167,15 +213,33 @@ public final class Migrations {
 
     private record Row(long version, String checksum, boolean success) {}
 
-    private static List<Applied> apply(Db db, List<Source> sources, Duration lockTimeout) {
+    private static List<Applied> apply(
+            Db db, String namespace, List<Source> sources, Duration lockTimeout) {
         List<Script> scripts = parse(sources);
-        db.update(
-                "create table if not exists jolt_schema_history(version bigint primary key,"
-                        + " name varchar(255) not null, checksum varchar(64) not null,"
-                        + " success boolean not null, applied_at varchar(40) not null)");
+        if (namespace == null) {
+            db.update(
+                    "create table if not exists jolt_schema_history(version bigint primary key,"
+                            + " name varchar(255) not null, checksum varchar(64) not null,"
+                            + " success boolean not null, applied_at varchar(40) not null)");
+        } else {
+            db.update(
+                    "create table if not exists jolt_feature_schema_history(namespace"
+                            + " varchar(128) not null, version bigint not null, name varchar(255)"
+                            + " not null, checksum varchar(64) not null, success boolean not"
+                            + " null, applied_at varchar(40) not null, primary key (namespace,"
+                            + " version))");
+        }
         TreeMap<Long, Row> applied = new TreeMap<>();
-        for (Row row :
-                db.query("select version, checksum, success from jolt_schema_history", ROW)) {
+        List<Row> rows =
+                namespace == null
+                        ? db.query(
+                                "select version, checksum, success from jolt_schema_history", ROW)
+                        : db.query(
+                                "select version, checksum, success from jolt_feature_schema_history"
+                                        + " where namespace = ?",
+                                ROW,
+                                namespace);
+        for (Row row : rows) {
             if (!row.success()) throw partial(row.version());
             applied.put(row.version(), row);
         }
@@ -195,7 +259,9 @@ public final class Migrations {
                                 + latest
                                 + " is already applied");
             }
-            if (applyOne(db, s, lockTimeout)) done.add(new Applied(s.version(), s.name()));
+            if (applyOne(db, namespace, s, lockTimeout)) {
+                done.add(new Applied(s.version(), s.name()));
+            }
         }
         return done;
     }
@@ -203,43 +269,82 @@ public final class Migrations {
     private static final RowMapper<Row> ROW =
             rs -> new Row(rs.getLong(1), rs.getString(2), rs.getBoolean(3));
 
-    private static boolean applyOne(Db db, Script s, Duration lockTimeout) {
+    private static boolean applyOne(Db db, String namespace, Script s, Duration lockTimeout) {
         return db.transact(
                 TxMode.IMMEDIATE,
                 lockTimeout,
                 c -> {
                     Optional<Row> other =
-                            Jdbc.queryOne(
-                                    c,
-                                    0,
-                                    "select version, checksum, success from jolt_schema_history"
-                                            + " where version = ?",
-                                    ROW,
-                                    new Object[] {s.version()});
+                            namespace == null
+                                    ? Jdbc.queryOne(
+                                            c,
+                                            0,
+                                            "select version, checksum, success from"
+                                                    + " jolt_schema_history where version = ?",
+                                            ROW,
+                                            new Object[] {s.version()})
+                                    : Jdbc.queryOne(
+                                            c,
+                                            0,
+                                            "select version, checksum, success from"
+                                                    + " jolt_feature_schema_history where namespace"
+                                                    + " = ? and version = ?",
+                                            ROW,
+                                            new Object[] {namespace, s.version()});
                     if (other.isPresent()) {
                         if (!other.get().success()) throw partial(s.version());
                         if (!other.get().checksum().equals(s.checksum())) throw changed(s);
                         return false;
                     }
-                    Jdbc.update(
-                            c,
-                            0,
-                            "insert into jolt_schema_history(version, name, checksum, success,"
-                                    + " applied_at) values (?, ?, ?, ?, ?)",
-                            new Object[] {
-                                s.version(), s.name(), s.checksum(), false, Instant.now().toString()
-                            });
+                    if (namespace == null) {
+                        Jdbc.update(
+                                c,
+                                0,
+                                "insert into jolt_schema_history(version, name, checksum, success,"
+                                        + " applied_at) values (?, ?, ?, ?, ?)",
+                                new Object[] {
+                                    s.version(),
+                                    s.name(),
+                                    s.checksum(),
+                                    false,
+                                    Instant.now().toString()
+                                });
+                    } else {
+                        Jdbc.update(
+                                c,
+                                0,
+                                "insert into jolt_feature_schema_history(namespace, version, name,"
+                                        + " checksum, success, applied_at) values (?, ?, ?, ?, ?,"
+                                        + " ?)",
+                                new Object[] {
+                                    namespace,
+                                    s.version(),
+                                    s.name(),
+                                    s.checksum(),
+                                    false,
+                                    Instant.now().toString()
+                                });
+                    }
                     try {
                         for (String statement : split(s.sql())) Jdbc.execute(c, statement);
                     } catch (SQLException e) {
                         throw new DbException(
                                 "migration " + s.file() + " failed: " + e.getMessage(), e);
                     }
-                    Jdbc.update(
-                            c,
-                            0,
-                            "update jolt_schema_history set success = ? where version = ?",
-                            new Object[] {true, s.version()});
+                    if (namespace == null) {
+                        Jdbc.update(
+                                c,
+                                0,
+                                "update jolt_schema_history set success = ? where version = ?",
+                                new Object[] {true, s.version()});
+                    } else {
+                        Jdbc.update(
+                                c,
+                                0,
+                                "update jolt_feature_schema_history set success = ? where"
+                                        + " namespace = ? and version = ?",
+                                new Object[] {true, namespace, s.version()});
+                    }
                     return true;
                 });
     }

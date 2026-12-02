@@ -29,6 +29,12 @@ public final class Health {
     private volatile List<Check> snapshot = List.of();
 
     public synchronized void add(String name, Supplier<Boolean> fn, Duration timeout) {
+        validate(name, fn, timeout);
+        checks.put(name, new Check(name, fn, timeout));
+        snapshot = List.copyOf(checks.values());
+    }
+
+    public synchronized void validate(String name, Supplier<Boolean> fn, Duration timeout) {
         if (name == null || !NAME.matcher(name).matches()) {
             throw new IllegalArgumentException(
                     "Invalid health check name (letters, digits, '_', '.', ':', '-'): " + name);
@@ -42,8 +48,6 @@ public final class Health {
         if (checks.containsKey(name)) {
             throw new IllegalStateException("Health check already registered: " + name);
         }
-        checks.put(name, new Check(name, fn, timeout));
-        snapshot = List.copyOf(checks.values());
     }
 
     /** Runs every check now. A check is DOWN when it returns false or null, throws or times out. */
