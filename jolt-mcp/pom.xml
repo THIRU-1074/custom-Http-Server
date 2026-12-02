@@ -5,16 +5,18 @@
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
-    <groupId>in.jolt</groupId>
+    <groupId>io.github.thiru-1074</groupId>
     <artifactId>jolt-parent</artifactId>
-    <version>0.5.0</version>
+    <version>0.5.1</version>
   </parent>
 
   <artifactId>jolt-mcp</artifactId>
+  <name>Jolt MCP</name>
+  <description>Model Context Protocol (MCP) bridge exposing Jolt routes as tools.</description>
 
   <dependencies>
     <dependency>
-      <groupId>in.jolt</groupId>
+      <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
     </dependency>
   </dependencies>

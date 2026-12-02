@@ -7,7 +7,7 @@
 
   <requiredProperties>
     <requiredProperty key="joltVersion">
-      <defaultValue>v0.5.0</defaultValue>
+      <defaultValue>0.5.1</defaultValue>
     </requiredProperty>
   </requiredProperties>
 
