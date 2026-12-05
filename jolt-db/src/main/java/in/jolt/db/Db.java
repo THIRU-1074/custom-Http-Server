@@ -3,6 +3,7 @@ package in.jolt.db;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -11,6 +12,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
+import java.util.function.ToIntFunction;
 
 /**
  * Small bounded JDBC connection pool with parameterized queries only. Callers wait on the pool, not
@@ -26,6 +29,7 @@ public final class Db implements Sql, AutoCloseable {
     public static final int DEFAULT_BATCH_CHUNK = 500;
     private static final long BACKOFF_START_MS = 10;
     private static final long BACKOFF_MAX_MS = 250;
+    private static final System.Logger LOG = System.getLogger("in.jolt.db");
 
     @FunctionalInterface
     interface Factory {
@@ -41,6 +45,8 @@ public final class Db implements Sql, AutoCloseable {
     private volatile int queryTimeoutSeconds = (int) DEFAULT_QUERY_TIMEOUT.toSeconds();
     private volatile Duration busyTimeout = DEFAULT_BUSY_TIMEOUT;
     private volatile Boolean sqlite;
+    private volatile QueryListener queryListener;
+    LongSupplier queryClock = System::nanoTime;
 
     private Db(Factory factory, int size, Duration timeout) {
         if (size < 1) throw new IllegalArgumentException("pool size must be at least 1");
@@ -77,28 +83,60 @@ public final class Db implements Sql, AutoCloseable {
         return this;
     }
 
+    /**
+     * Sets an opt-in query timing listener, or {@code null} to clear it. Events describe statements
+     * as executed, before any enclosing transaction commits or rolls back.
+     */
+    public Db onQuery(QueryListener listener) {
+        this.queryListener = listener;
+        return this;
+    }
+
     @Override
     public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
         int t = queryTimeoutSeconds;
-        return withConnection(c -> Jdbc.query(c, t, sql, mapper, args));
+        QueryListener listener = queryListener;
+        return withConnection(
+                c ->
+                        runTimed(
+                                listener,
+                                sql,
+                                () -> Jdbc.query(c, t, sql, mapper, args),
+                                List::size));
     }
 
     @Override
     public <T> Optional<T> queryOne(String sql, RowMapper<T> mapper, Object... args) {
         int t = queryTimeoutSeconds;
-        return withConnection(c -> Jdbc.queryOne(c, t, sql, mapper, args));
+        QueryListener listener = queryListener;
+        return withConnection(
+                c ->
+                        runTimed(
+                                listener,
+                                sql,
+                                () -> Jdbc.queryOne(c, t, sql, mapper, args),
+                                Db::optionalRowsAffected));
     }
 
     @Override
     public int update(String sql, Object... args) {
         int t = queryTimeoutSeconds;
-        return withConnection(c -> Jdbc.update(c, t, sql, args));
+        QueryListener listener = queryListener;
+        return withConnection(
+                c -> runTimed(listener, sql, () -> Jdbc.update(c, t, sql, args), n -> n));
     }
 
     @Override
     public Optional<Long> insert(String sql, Object... args) {
         int t = queryTimeoutSeconds;
-        return withConnection(c -> Jdbc.insert(c, t, sql, args));
+        QueryListener listener = queryListener;
+        return withConnection(
+                c ->
+                        runTimed(
+                                listener,
+                                sql,
+                                () -> Jdbc.insert(c, t, sql, args),
+                                Db::optionalRowsAffected));
     }
 
     /** Runs the batch in one transaction, so it is all or nothing. */
@@ -110,7 +148,16 @@ public final class Db implements Sql, AutoCloseable {
     /** Like {@link #batch(String, List)}, sending {@code chunk} rows per round trip. */
     public int[] batch(String sql, List<Object[]> rows, int chunk) {
         int t = queryTimeoutSeconds;
-        return transact(TxMode.DEFERRED, busyTimeout, c -> Jdbc.batch(c, t, sql, rows, chunk));
+        QueryListener listener = queryListener;
+        return transact(
+                TxMode.DEFERRED,
+                busyTimeout,
+                c ->
+                        runTimed(
+                                listener,
+                                sql,
+                                () -> Jdbc.batch(c, t, sql, rows, chunk),
+                                Db::batchRowsAffected));
     }
 
     /** Runs in its own transaction and rolls back when the count differs. */
@@ -215,6 +262,22 @@ public final class Db implements Sql, AutoCloseable {
     /** Number of connections currently checked out. */
     public int inUse() {
         return size - permits.availablePermits();
+    }
+
+    boolean tableExists(String tableName) {
+        return withConnection(
+                c -> {
+                    try (var rs =
+                            c.getMetaData().getTables(null, null, null, new String[] {"TABLE"})) {
+                        while (rs.next()) {
+                            String name = rs.getString("TABLE_NAME");
+                            if (name != null && name.equalsIgnoreCase(tableName)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                });
     }
 
     @Override
@@ -380,6 +443,46 @@ public final class Db implements Sql, AutoCloseable {
         }
     }
 
+    private <T> T runTimed(
+            QueryListener listener, String sql, TimedCall<T> call, ToIntFunction<T> rowCounter)
+            throws SQLException {
+        if (listener == null) return call.run();
+        long start = queryClock.getAsLong();
+        try {
+            T result = call.run();
+            long durationMs = Math.max(0L, (queryClock.getAsLong() - start) / 1_000_000L);
+            notifyListener(
+                    listener, new QueryEvent(sql, durationMs, rowCounter.applyAsInt(result), null));
+            return result;
+        } catch (SQLException | RuntimeException e) {
+            long durationMs = Math.max(0L, (queryClock.getAsLong() - start) / 1_000_000L);
+            notifyListener(
+                    listener, new QueryEvent(sql, durationMs, -1, e.getClass().getSimpleName()));
+            throw e;
+        }
+    }
+
+    private static void notifyListener(QueryListener listener, QueryEvent event) {
+        try {
+            listener.onQuery(event);
+        } catch (Throwable t) {
+            LOG.log(System.Logger.Level.WARNING, "query listener failed", t);
+        }
+    }
+
+    private static int optionalRowsAffected(Optional<?> opt) {
+        return opt.isPresent() ? 1 : 0;
+    }
+
+    private static int batchRowsAffected(int[] counts) {
+        int sum = 0;
+        for (int n : counts) {
+            if (n == Statement.SUCCESS_NO_INFO) return counts.length;
+            if (n > 0) sum += n;
+        }
+        return sum;
+    }
+
     @FunctionalInterface
     private interface SqlFunction<T> {
         T apply(Connection c) throws SQLException;
@@ -390,7 +493,12 @@ public final class Db implements Sql, AutoCloseable {
         T run(Connection c) throws Exception;
     }
 
-    private static final class ConnectionSql implements Sql {
+    @FunctionalInterface
+    private interface TimedCall<T> {
+        T run() throws SQLException;
+    }
+
+    private final class ConnectionSql implements Sql {
         private final Connection c;
         private final int timeout;
         private volatile boolean ended;
@@ -406,41 +514,42 @@ public final class Db implements Sql, AutoCloseable {
 
         @Override
         public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
-            return wrap(() -> Jdbc.query(c, timeout, sql, mapper, args));
+            return wrap(sql, () -> Jdbc.query(c, timeout, sql, mapper, args), List::size);
         }
 
         @Override
         public <T> Optional<T> queryOne(String sql, RowMapper<T> mapper, Object... args) {
-            return wrap(() -> Jdbc.queryOne(c, timeout, sql, mapper, args));
+            return wrap(
+                    sql,
+                    () -> Jdbc.queryOne(c, timeout, sql, mapper, args),
+                    Db::optionalRowsAffected);
         }
 
         @Override
         public int update(String sql, Object... args) {
-            return wrap(() -> Jdbc.update(c, timeout, sql, args));
+            return wrap(sql, () -> Jdbc.update(c, timeout, sql, args), n -> n);
         }
 
         @Override
         public Optional<Long> insert(String sql, Object... args) {
-            return wrap(() -> Jdbc.insert(c, timeout, sql, args));
+            return wrap(sql, () -> Jdbc.insert(c, timeout, sql, args), Db::optionalRowsAffected);
         }
 
         @Override
         public int[] batch(String sql, List<Object[]> rows) {
-            return wrap(() -> Jdbc.batch(c, timeout, sql, rows, DEFAULT_BATCH_CHUNK));
+            return wrap(
+                    sql,
+                    () -> Jdbc.batch(c, timeout, sql, rows, DEFAULT_BATCH_CHUNK),
+                    Db::batchRowsAffected);
         }
 
-        private <T> T wrap(SqlSupplier<T> s) {
+        private <T> T wrap(String sql, TimedCall<T> call, ToIntFunction<T> rowCounter) {
             if (ended) throw new IllegalStateException("transaction already ended");
             try {
-                return s.get();
+                return runTimed(queryListener, sql, call, rowCounter);
             } catch (SQLException e) {
                 throw new DbException(e.getMessage(), e);
             }
         }
-    }
-
-    @FunctionalInterface
-    private interface SqlSupplier<T> {
-        T get() throws SQLException;
     }
 }

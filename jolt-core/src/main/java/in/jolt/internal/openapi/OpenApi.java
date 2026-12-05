@@ -33,6 +33,12 @@ public final class OpenApi {
             if (spec.capability() != null) {
                 op.put("x-jolt-capability", spec.capability());
             }
+            if (spec.feature() != null) {
+                op.put("x-jolt-feature", spec.feature());
+            }
+            if (spec.previewable()) {
+                op.put("x-jolt-previewable", true);
+            }
             if (spec.inputType() != null) {
                 op.put(
                         "requestBody",

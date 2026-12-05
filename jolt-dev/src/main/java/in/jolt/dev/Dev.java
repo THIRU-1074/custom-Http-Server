@@ -1,5 +1,6 @@
 package in.jolt.dev;
 
+import in.jolt.DevClock;
 import java.io.IOException;
 import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.FileSystems;
@@ -64,6 +65,14 @@ public final class Dev {
         return HotSwapServer.start(options);
     }
 
+    /**
+     * The JVM-wide dev clock, shared across hot-swap generations; pass it into app wiring so {@code
+     * /_jolt/dev/clock} can shift time.
+     */
+    public static DevClock clock() {
+        return ClockHolder.CLOCK;
+    }
+
     static String classpath(String javaClassPath, String override) {
         if (override != null && !override.isBlank()) return override;
         if (javaClassPath.contains("plexus-classworlds")) {
@@ -73,6 +82,10 @@ public final class Dev {
                             + " or set -Djolt.dev.classpath");
         }
         return javaClassPath;
+    }
+
+    private static final class ClockHolder {
+        static final DevClock CLOCK = DevClock.system();
     }
 
     /** A running dev loop. */

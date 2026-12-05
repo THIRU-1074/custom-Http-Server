@@ -13,7 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 /**
@@ -118,6 +120,29 @@ public final class JoltTest {
         public Call header(String name, String value) {
             headers.put(name, value);
             return this;
+        }
+
+        /** Sets the {@code Authorization: Bearer <token>} header. */
+        public Call bearer(String token) {
+            Objects.requireNonNull(token, "token");
+            return header("Authorization", "Bearer " + token);
+        }
+
+        /** Sets the {@code Idempotency-Key} header. */
+        public Call idempotencyKey(String key) {
+            Objects.requireNonNull(key, "key");
+            return header("Idempotency-Key", key);
+        }
+
+        /** Sets {@code Prefer: dry-run} to preview a {@code .previewable()} route. */
+        public Call dryRun() {
+            return header("Prefer", "dry-run");
+        }
+
+        /** Sets the {@code X-Confirm-Token} header for applying a previewed plan. */
+        public Call confirmToken(String token) {
+            Objects.requireNonNull(token, "token");
+            return header("X-Confirm-Token", token);
         }
 
         /** Sets the peer address the handler sees; defaults to {@code 127.0.0.1}. */
@@ -288,6 +313,7 @@ public final class JoltTest {
     /** A response with fluent assertions; each assertion returns this result. */
     public static final class Result {
         private static final Object MISSING = new Object();
+        private static final int MAX_BODY_EXCERPT = 512;
 
         private final App app;
         private final String what;
@@ -382,7 +408,47 @@ public final class JoltTest {
         }
 
         public Result status(int expected) {
-            return check(status() == expected, "status", expected, status());
+            if (status() == expected) {
+                return this;
+            }
+            StringBuilder msg =
+                    new StringBuilder(what)
+                            .append(": expected status <")
+                            .append(expected)
+                            .append("> but was <")
+                            .append(status())
+                            .append(">")
+                            .append(diagnostics());
+            throw new AssertionError(msg.toString());
+        }
+
+        /** Asserts that {@code errors.<field>} exists in the JSON response as non-blank text. */
+        public Result problemError(String field) {
+            requireProblemError(field);
+            return this;
+        }
+
+        /**
+         * Asserts that {@code errors.<field>} exists in the JSON response and contains {@code
+         * expectedFragment}.
+         */
+        public Result problemError(String field, String expectedFragment) {
+            Objects.requireNonNull(expectedFragment, "expectedFragment");
+            String msg = requireProblemError(field);
+            if (!msg.contains(expectedFragment)) {
+                throw new AssertionError(
+                        what
+                                + ": expected errors."
+                                + field
+                                + " to contain <"
+                                + expectedFragment
+                                + "> but was <"
+                                + msg
+                                + "> (body="
+                                + bodyExcerpt()
+                                + ")");
+            }
+            return this;
         }
 
         public Result header(String name, String expected) {
@@ -419,9 +485,27 @@ public final class JoltTest {
             Object actual = lookup(path);
             if (actual == MISSING) {
                 throw new AssertionError(
-                        what + ": json path " + path + " is missing (expected <" + expected + ">)");
+                        what
+                                + ": json path "
+                                + path
+                                + " is missing (expected <"
+                                + expected
+                                + ">)"
+                                + diagnostics());
             }
-            return check(sameJson(expected, actual), "json " + path, expected, actual);
+            if (!sameJson(expected, actual)) {
+                throw new AssertionError(
+                        what
+                                + ": expected json "
+                                + path
+                                + " <"
+                                + expected
+                                + "> but was <"
+                                + actual
+                                + ">"
+                                + diagnostics());
+            }
+            return this;
         }
 
         private static boolean sameJson(Object expected, Object actual) {
@@ -445,7 +529,13 @@ public final class JoltTest {
             try {
                 cur = Json.parse(text());
             } catch (RuntimeException e) {
-                throw new AssertionError(what + ": body is not valid JSON");
+                throw new AssertionError(
+                        what
+                                + ": body is not valid JSON (status "
+                                + status()
+                                + ", body="
+                                + bodyExcerpt()
+                                + ")");
             }
             for (String key : path.split("\\.")) {
                 if (cur instanceof Map<?, ?> m && m.containsKey(key)) {
@@ -459,6 +549,109 @@ public final class JoltTest {
                 }
             }
             return cur;
+        }
+
+        private String requireProblemError(String field) {
+            Objects.requireNonNull(field, "field");
+            Object errorsObj = lookup("errors");
+            if (!(errorsObj instanceof Map<?, ?> errorsMap) || !errorsMap.containsKey(field)) {
+                throw new AssertionError(
+                        what
+                                + ": expected errors."
+                                + field
+                                + " to be present (status "
+                                + status()
+                                + ", body="
+                                + bodyExcerpt()
+                                + ")");
+            }
+            Object val = errorsMap.get(field);
+            if (!(val instanceof String msg) || msg.isBlank()) {
+                throw new AssertionError(
+                        what
+                                + ": expected errors."
+                                + field
+                                + " to be non-blank text but was <"
+                                + val
+                                + "> (body="
+                                + bodyExcerpt()
+                                + ")");
+            }
+            return msg;
+        }
+
+        private String diagnostics() {
+            StringBuilder s = new StringBuilder();
+            String reqId = header("X-Request-Id");
+            if (reqId != null) {
+                s.append(", requestId=").append(reqId);
+            }
+            if (bytes().length > 0) {
+                s.append(", body=").append(bodyExcerpt());
+            }
+            return s.toString();
+        }
+
+        private String bodyExcerpt() {
+            byte[] raw = bytes();
+            if (raw.length == 0) {
+                return "";
+            }
+            if (isBinaryContentType(header("Content-Type")) || containsZeroByte(raw)) {
+                return "<binary " + raw.length + " bytes>";
+            }
+            String bodyText = new String(raw, StandardCharsets.UTF_8);
+            StringBuilder clean =
+                    new StringBuilder(Math.min(bodyText.length(), MAX_BODY_EXCERPT + 3));
+            boolean pendingSpace = false;
+            boolean truncated = false;
+            for (int i = 0; i < bodyText.length(); i++) {
+                char c = bodyText.charAt(i);
+                if (c <= 0x20 || c == 0x7f) {
+                    if (clean.length() > 0) {
+                        pendingSpace = true;
+                    }
+                    continue;
+                }
+                if (pendingSpace) {
+                    if (clean.length() >= MAX_BODY_EXCERPT) {
+                        truncated = true;
+                        break;
+                    }
+                    clean.append(' ');
+                    pendingSpace = false;
+                }
+                if (clean.length() >= MAX_BODY_EXCERPT) {
+                    truncated = true;
+                    break;
+                }
+                clean.append(c);
+            }
+            if (truncated) {
+                clean.append("...");
+            }
+            return clean.toString();
+        }
+
+        private static boolean isBinaryContentType(String contentType) {
+            if (contentType == null) {
+                return false;
+            }
+            String lower = contentType.trim().toLowerCase(Locale.ROOT);
+            return lower.startsWith("image/")
+                    || lower.startsWith("audio/")
+                    || lower.startsWith("video/")
+                    || lower.startsWith("application/octet-stream")
+                    || lower.startsWith("application/pdf");
+        }
+
+        private static boolean containsZeroByte(byte[] raw) {
+            for (byte b : raw) {
+                if (b == 0) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private Result check(boolean ok, String label, Object expected, Object actual) {

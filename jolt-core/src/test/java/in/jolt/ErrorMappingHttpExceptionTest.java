@@ -1,6 +1,7 @@
 package in.jolt;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import in.jolt.test.JoltTest;
@@ -104,5 +105,57 @@ class ErrorMappingHttpExceptionTest {
                                 r ->
                                         r.getLevel() == Level.WARNING
                                                 && r.getThrown() instanceof Bug));
+    }
+
+    @Test
+    void mapped4xxNonHttpExceptionsAreNotLoggedAtWarning() {
+        App a = app();
+        a.onError(Bug.class, e -> Reply.status(404, "missing"));
+        String notFound = JoltTest.of(a).get("/bug").expect(404).text();
+        assertFalse(notFound.contains("secret detail"));
+
+        a.onError(Bug.class, e -> Reply.status(409, "conflict"));
+        String conflict = JoltTest.of(a).get("/bug").expect(409).text();
+        assertFalse(conflict.contains("secret detail"));
+
+        assertFalse(
+                logs.stream()
+                        .anyMatch(
+                                r ->
+                                        r.getLevel().intValue() >= Level.WARNING.intValue()
+                                                || containsSecret(r)));
+    }
+
+    @Test
+    void mapped4xxNonHttpExceptionsAreLoggedAtDebugWithoutTraceOrMessage() {
+        Level previous = logger.getLevel();
+        logger.setLevel(Level.FINE);
+        try {
+            App a = app();
+            a.onError(Bug.class, e -> Reply.status(404, "missing"));
+            JoltTest.of(a).get("/bug").expect(404);
+        } finally {
+            logger.setLevel(previous);
+        }
+        LogRecord debug =
+                logs.stream()
+                        .filter(r -> r.getLevel() == Level.FINE)
+                        .filter(r -> r.getMessage().contains(Bug.class.getName()))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("no DEBUG record: " + logs));
+        assertTrue(debug.getMessage().contains("404"), debug.getMessage());
+        assertTrue(debug.getMessage().contains("GET /bug"), debug.getMessage());
+        assertNull(debug.getThrown());
+        assertFalse(logs.stream().anyMatch(ErrorMappingHttpExceptionTest::containsSecret));
+    }
+
+    private static boolean containsSecret(LogRecord r) {
+        if (r.getMessage() != null && r.getMessage().contains("secret detail")) {
+            return true;
+        }
+        Throwable thrown = r.getThrown();
+        return thrown != null
+                && thrown.getMessage() != null
+                && thrown.getMessage().contains("secret detail");
     }
 }

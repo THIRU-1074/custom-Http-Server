@@ -41,6 +41,24 @@ public final class Tasks {
         }
     }
 
+    /** Registered task names, sorted. */
+    public List<String> names() {
+        return List.copyOf(tasks.keySet());
+    }
+
+    /**
+     * Runs the named task's body once on the calling thread, counted like a scheduled run. Throws
+     * {@link IllegalArgumentException} for an unknown name and {@link IllegalStateException} when a
+     * run is already going; a throw from the body is counted as a failure and rethrown.
+     */
+    public void run(String name) {
+        Task task = tasks.get(Objects.requireNonNull(name, "name"));
+        if (task == null) {
+            throw new IllegalArgumentException("Unknown task " + name);
+        }
+        task.runNow();
+    }
+
     /** A task name that is not taken yet. */
     public String nextName() {
         int n = tasks.size() + 1;
@@ -158,6 +176,21 @@ public final class Tasks {
                 }
             } catch (InterruptedException e) {
                 // stop() interrupts the ticker
+            }
+        }
+
+        private void runNow() {
+            if (!running.compareAndSet(false, true)) {
+                throw new IllegalStateException("Task " + name + " is already running");
+            }
+            runs.increment();
+            try {
+                body.run();
+            } catch (RuntimeException | Error e) {
+                failures.increment();
+                throw e;
+            } finally {
+                running.set(false);
             }
         }
 

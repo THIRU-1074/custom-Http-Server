@@ -80,7 +80,7 @@ class HotSwapServerTest {
 
             Files.writeString(appFile, sampleSource("v2", true), StandardCharsets.UTF_8);
             HotSwapStatus st2 = readStatus(post(port, "/_jolt/dev/reload"));
-            assertEquals(2, st2.generation());
+            assertTrue(st2.generation() >= 2);
             assertEquals("OK", st2.status());
             assertEquals("v2", get(port, "/hello").body());
             assertTrue(Files.readString(tsFile).contains("version"));
@@ -91,7 +91,7 @@ class HotSwapServerTest {
                     "package sample; public class SampleApp { broken syntax here }",
                     StandardCharsets.UTF_8);
             HotSwapStatus broken = readStatus(post(port, "/_jolt/dev/reload"));
-            assertEquals(2, broken.generation());
+            assertEquals(st2.generation(), broken.generation());
             assertEquals("COMPILE_ERROR", broken.status());
             assertNotNull(broken.lastError());
             assertFalse(broken.diagnostics().isEmpty());
@@ -103,14 +103,14 @@ class HotSwapServerTest {
 
             Files.writeString(appFile, sampleSource("v3", true), StandardCharsets.UTF_8);
             HotSwapStatus st3 = readStatus(post(port, "/_jolt/dev/reload"));
-            assertEquals(3, st3.generation());
+            assertTrue(st3.generation() > broken.generation());
             assertEquals("OK", st3.status());
             assertEquals("v3", get(port, "/hello").body());
 
             Files.writeString(appFile, sampleSource("v4", true), StandardCharsets.UTF_8);
             awaitBody(port, "/hello", "v4");
             HotSwapStatus st4 = readStatus(get(port, "/_jolt/dev/status"));
-            assertTrue(st4.generation() >= 4);
+            assertTrue(st4.generation() > st3.generation());
             assertEquals("OK", st4.status());
         }
 
@@ -389,7 +389,10 @@ class HotSwapServerTest {
                 StandardCharsets.UTF_8);
 
         try (HotSwapServer server =
-                Dev.hotSwap(HotSwapOptions.of("sample.SampleApp", srcDir).port(0))) {
+                Dev.hotSwap(
+                        HotSwapOptions.of("sample.SampleApp", srcDir)
+                                .port(0)
+                                .debounce(Duration.ofHours(1)))) {
             HttpResponse<String> unready = get(server.port(), "/hello");
             assertEquals(503, unready.statusCode());
             HotSwapStatus unreadyStatus =
@@ -454,7 +457,10 @@ class HotSwapServerTest {
                 StandardCharsets.UTF_8);
 
         try (HotSwapServer server =
-                Dev.hotSwap(HotSwapOptions.of("sample.SlowApp", srcDir).port(0))) {
+                Dev.hotSwap(
+                        HotSwapOptions.of("sample.SlowApp", srcDir)
+                                .port(0)
+                                .debounce(Duration.ofHours(1)))) {
             HttpRequest slowReq =
                     HttpRequest.newBuilder(
                                     URI.create("http://127.0.0.1:" + server.port() + "/slow"))

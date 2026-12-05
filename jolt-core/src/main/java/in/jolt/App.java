@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -254,7 +255,7 @@ public final class App extends Router {
         }
 
         ctx.commit();
-        use(basePath, sub);
+        useFeature(basePath, sub, name);
         registeredFeatures.add(
                 new FeatureInfo(name, basePath, feature.migrationsPath(), prefixedSpecs));
     }
@@ -468,6 +469,15 @@ public final class App extends Router {
     }
 
     /**
+     * Evaluates every registered {@link #health} check now and returns the snapshot; works with or
+     * without {@link #exposeMetrics()}.
+     */
+    public HealthReport healthReport() {
+        Health.Report report = health.run();
+        return new HealthReport(report.up(), report.checks());
+    }
+
+    /**
      * Opt-in monitoring: {@code GET /_jolt/health} ({@code {"status":"UP"}}, or 200 or 503 with
      * {@code checks} once {@link #health} checks exist) and {@code GET /_jolt/metrics} (Prometheus
      * text: request counts by method and status class, latency histogram, connections, streams,
@@ -519,6 +529,14 @@ public final class App extends Router {
     }
 
     /**
+     * Runs {@code hook} on {@link Server#close()} after the server stops accepting and before
+     * waiting for in-flight requests to drain, in reverse registration order.
+     */
+    public App onDraining(Runnable hook) {
+        return register(null, Objects.requireNonNull(hook, "hook"), null);
+    }
+
+    /**
      * Runs {@code hook} on {@link Server#close()} after in-flight requests drained, in reverse
      * registration order; a failure is logged and the rest still run.
      */
@@ -557,6 +575,20 @@ public final class App extends Router {
         return schedule(name, period, period, task);
     }
 
+    /** Names of the tasks registered with {@link #every} and {@link #after}, sorted. */
+    public List<String> taskNames() {
+        return tasks.names();
+    }
+
+    /**
+     * Runs the named task once now on the calling thread, whether or not the app is listening.
+     * Unknown names throw {@link IllegalArgumentException}; a run already going throws {@link
+     * IllegalStateException}; a throw from the task is rethrown.
+     */
+    public void runTask(String name) {
+        tasks.run(name);
+    }
+
     /** Runs {@code task} once, {@code delay} after {@link #listen}, as {@link #every}. */
     public App after(Duration delay, Runnable task) {
         return after(tasks.nextName(), delay, task);
@@ -583,10 +615,18 @@ public final class App extends Router {
     }
 
     synchronized void validateHook(Runnable start, Runnable stop) {
+        validateHook(start, null, stop);
+    }
+
+    synchronized void validateDrainingHook(Runnable hook) {
+        validateHook(null, Objects.requireNonNull(hook, "hook"), null);
+    }
+
+    private void validateHook(Runnable start, Runnable draining, Runnable stop) {
         if (listening) {
             throw new IllegalStateException("Lifecycle hooks must be registered before listen()");
         }
-        if (start == null && stop == null) {
+        if (start == null && draining == null && stop == null) {
             throw new NullPointerException("hook");
         }
     }
@@ -620,14 +660,38 @@ public final class App extends Router {
     }
 
     private synchronized App register(Runnable start, Runnable stop) {
-        if (listening) {
-            throw new IllegalStateException("Lifecycle hooks must be registered before listen()");
-        }
-        if (start == null && stop == null) {
-            throw new NullPointerException("hook");
-        }
-        hooks.add(new Server.Hook(start, stop));
+        return register(start, null, stop);
+    }
+
+    private synchronized App register(Runnable start, Runnable draining, Runnable stop) {
+        validateHook(start, draining, stop);
+        hooks.add(new Server.Hook(start, draining, stop));
         return this;
+    }
+
+    /**
+     * Starts registered {@code onStart}, {@code lifecycle}, and scheduled task hooks without
+     * binding a socket, returning an idempotent {@link AutoCloseable} that stops them in reverse
+     * order.
+     */
+    public synchronized AutoCloseable startLifecycle() {
+        if (listening) {
+            throw new IllegalStateException("Lifecycle already running via listen()");
+        }
+        List<Server.Hook> started = Server.startHooks(List.copyOf(hooks));
+        listening = true;
+        AtomicBoolean closed = new AtomicBoolean();
+        return () -> {
+            if (closed.compareAndSet(false, true)) {
+                try {
+                    Server.stopHooks(started);
+                } finally {
+                    synchronized (App.this) {
+                        listening = false;
+                    }
+                }
+            }
+        };
     }
 
     /**
@@ -635,6 +699,9 @@ public final class App extends Router {
      * returns immediately.
      */
     public synchronized Server listen(int port) {
+        if (listening) {
+            throw new IllegalStateException("Already listening");
+        }
         listening = true;
         boolean started = false;
         try {
