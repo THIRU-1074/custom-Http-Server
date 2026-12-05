@@ -11,3 +11,5 @@ target/
 
 .claude/worktrees/
 benchmarks/guard/last-run.json
+.jolt-dev.json
+__pycache__/

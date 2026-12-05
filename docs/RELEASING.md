@@ -1,25 +1,22 @@
 # Releasing to Maven Central
 
-The root pom has an inactive `release` profile: sources and javadoc jars, GPG signing, and the Central Publisher plugin. It is verified locally with `mvn -B -P release verify -Dgpg.skip=true`. The steps below need accounts and keys that only the project owner can create.
+Jolt publishes live to Maven Central under `io.github.thiru-1074` (first shipped with `0.5.1`). The root `pom.xml` defines an inactive `release` profile using `maven-source-plugin`, `maven-javadoc-plugin`, `maven-gpg-plugin`, and `org.sonatype.central:central-publishing-maven-plugin:0.12.0`.
 
-## 1. Choose the namespace
+You can verify the release packaging locally without signing via `mvn -B -P release verify -Dgpg.skip=true` (or `python scripts/jolt-check.py --full`).
 
-Central only accepts a groupId whose namespace you can prove.
+## 1. Namespace and coordinates
 
-- Keep `in.jolt` only if you own the domain `jolt.in` (verified by a DNS TXT record).
-- Otherwise use `io.github.thiru-1074`, verified by creating a temporary public repo named as Central asks.
+Central only accepts a `groupId` whose namespace you control:
 
-Switching namespace means renaming the groupId:
-
-1. Replace `<groupId>in.jolt</groupId>` and every `in.jolt` dependency groupId in all poms (parent, modules, examples, `jolt-archetype`). Java packages (`in.jolt.*`) can stay; they need not match the groupId.
-2. Update the coordinates in README.md, llms.txt, llms-extras.txt (its copy in jolt-core too), the jolt-starter pom and the archetype descriptor, then run `mvn -B clean verify`.
-3. JitPack coordinates are unaffected: they stay `com.github.THIRU-1074.custom-Http-Server:<module>`. Existing users of JitPack keep working; Central users use the new groupId.
+- `io.github.thiru-1074` is verified via GitHub ownership on Sonatype Central.
+- Java packages remain `in.jolt.*`; they do not need to match the Maven `groupId`.
+- JitPack coordinates (`com.github.THIRU-1074.custom-Http-Server:<module>`) remain available for existing JitPack users.
 
 ## 2. Central account and token
 
 1. Sign in at https://central.sonatype.com with GitHub or email.
-2. Open Namespaces, add your namespace and complete the verification from step 1.
-3. Open Account, Generate User Token. Keep the username and password it shows.
+2. Confirm `io.github.thiru-1074` under Namespaces.
+3. Open Account -> Generate User Token and save the username and password.
 
 ## 3. GPG key
 
@@ -30,11 +27,19 @@ gpg --keyserver keyserver.ubuntu.com --send-keys <KEYID>
 gpg --keyserver keys.openpgp.org --send-keys <KEYID>
 ```
 
-Central checks the public key on those servers. Back up the private key and its revocation certificate offline.
+Central verifies the public key against those keyservers. Back up the private key and its revocation certificate offline.
+
+### Windows (`gpg-agent` and loopback pinentry)
+
+The `release` profile passes `--pinentry-mode loopback` to `gpg` and reads `GPG_PASSPHRASE` from the environment. On Windows (Gpg4win):
+
+1. Ensure `gpg` is on `PATH` and `gpgconf --launch gpg-agent` succeeds.
+2. Add `allow-loopback-pinentry` to `%APPDATA%\gnupg\gpg-agent.conf` and reload with `gpgconf --kill gpg-agent` if non-interactive signing prompts or fails.
+3. Set `$env:GPG_PASSPHRASE="..."` in PowerShell (or `export GPG_PASSPHRASE=...` in Git Bash) before running Maven.
 
 ## 4. Maven settings
 
-`~/.m2/settings.xml`, never committed:
+`~/.m2/settings.xml` (never committed):
 
 ```xml
 <settings>
@@ -50,18 +55,14 @@ Central checks the public key on those servers. Back up the private key and its 
 
 ## 5. Release
 
-1. Set the release version in all poms (drop any `-SNAPSHOT`), and tag `vX.Y.Z`.
-2. Export the passphrase: `export GPG_PASSPHRASE=...` (the profile passes `--pinentry-mode loopback` and reads this variable).
-3. `mvn -B -P release clean deploy`
-4. The bundle uploads with `autoPublish` off. Open https://central.sonatype.com/publishing/deployments, check it validated, then click Publish.
-5. The examples and `jolt-archetype` are in the reactor, so check the bundle before publishing. Drop the example modules from the release build if you do not want them on Central.
+1. Set the release version in all poms (drop any `-SNAPSHOT`), update `jolt-archetype` default `joltVersion` if needed, and tag `vX.Y.Z`.
+2. Export `GPG_PASSPHRASE`.
+3. Run `mvn -B -P release clean deploy`.
+   - `examples/todos-solid` lives in the `examples` profile (`activeByDefault=true`). Passing `-P release` automatically deactivates default-active profiles, so `examples/todos-solid` is excluded from the release reactor while `jolt-core`, `jolt-auth`, `jolt-mcp`, `jolt-db`, `jolt-dev`, and `jolt-archetype` are built, signed, and staged.
+4. `autoPublish` is `false`. Open https://central.sonatype.com/publishing/deployments, confirm validation passes, then click Publish.
 
 ## 6. Roll back
 
 - A deployment that is validated but not yet published: click Drop in the Deployments page. Nothing is released.
 - After publishing, Central versions are immutable and cannot be deleted. Fix forward: publish `X.Y.Z+1` and note the bad version in the release notes.
-- A leaked token: revoke it in Account, then generate a new one. A leaked GPG key: revoke it with the saved certificate and publish a new key.
-
-## Not verified by an agent
-
-The deploy, signing, namespace verification and Central validation were not run. Only the profile's jar building was checked with `-Dgpg.skip=true`.
+- A leaked token: revoke it in Account and generate a new one. A leaked GPG key: revoke it with the saved certificate and publish a new key.

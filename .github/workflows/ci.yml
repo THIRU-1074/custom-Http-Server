@@ -6,7 +6,44 @@ on:
   pull_request:
 
 jobs:
+  lint-and-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/jolt-lint.py
+      - run: pip install tiktoken
+      - run: python benchmarks/guard/token-guard.py
+
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify full Maven build and tests
+        if: hashFiles('pom.xml') != ''
+        run: mvn -B verify
+      - name: Verify jolt-core has zero runtime dependencies
+        shell: bash
+        run: |
+          out=$(mvn -B -pl jolt-core dependency:list -DincludeScope=runtime)
+          printf '%s\n' "$out"
+          if printf '%s\n' "$out" | grep -E '^\[INFO\][[:space:]]+[^:]+:[^:]+:[^:]+:[^:]+:(compile|runtime)([[:space:]]|$)' >/dev/null; then
+            echo "ERROR: jolt-core must have zero runtime dependencies" >&2
+            exit 1
+          fi
+
+  release-and-archetype:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,15 +52,29 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: mvn -B verify
-        if: hashFiles('pom.xml') != ''
-
-  token-guard:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install tiktoken
-      - run: python benchmarks/guard/token-guard.py
+      - name: Verify release profile build
+        run: mvn -B -P release verify -Dgpg.skip=true
+      - name: Archetype smoke test
+        run: |
+          mvn -B -q install -DskipTests
+          ver=$(python -c "import xml.etree.ElementTree as ET; r=ET.parse('pom.xml').getroot(); print(next(c.text.strip() for c in r if c.tag.split('}')[-1]=='version'))")
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          (
+            cd "$tmp"
+            mvn -B archetype:generate \
+              -DgroupId=com.example \
+              -DartifactId=smoke-app \
+              -Dversion=0.1.0 \
+              -DarchetypeGroupId=io.github.thiru-1074 \
+              -DarchetypeArtifactId=jolt-archetype \
+              -DarchetypeVersion="$ver" \
+              -DjoltVersion="$ver"
+            cd smoke-app
+            mvn -B test
+          )
+      - name: Starter build
+        run: mvn -B -f jolt-starter/pom.xml test
