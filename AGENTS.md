@@ -39,6 +39,10 @@ Follow this loop for every change:
 - Reject CR/LF, path traversal (`..`), and header injection on redirects, headers, cookies, SSE IDs, and filenames.
 - Never print, log, serialize, or trace secrets, JWTs/refresh tokens, cookies, `Authorization` headers, or SQL bind parameters.
 
+## Release Rules
+
+- Never run `mvn -P release deploy`, push a release tag, press Publish on Central, or touch credentials, signing keys, `autoPublish` or `scripts/release-guard.py` unless the maintainer explicitly asks for that version in the current session (CONSTITUTION.md rule 12). Follow `docs/RELEASING.md` and the release checklist issue.
+
 ## Cross-OS & Concurrency Rules
 
 - Close all open files, streams, `URLClassLoader`s, servers, and `Db` handles before temp directory cleanup so Windows file locks never fail tests.

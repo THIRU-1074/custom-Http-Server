@@ -53,15 +53,35 @@ The `release` profile passes `--pinentry-mode loopback` to `gpg` and reads `GPG_
 </settings>
 ```
 
-## 5. Release
+## 5. Release controls
 
-1. Set the release version in all poms (drop any `-SNAPSHOT`), update `jolt-archetype` default `joltVersion` if needed, and tag `vX.Y.Z`.
-2. Export `GPG_PASSPHRASE`.
-3. Run `mvn -B -P release clean deploy`.
+Publishing is governed by [CONSTITUTION.md](../CONSTITUTION.md) rule 12. Central versions are immutable, so every layer below must hold:
+
+| Control | Enforced by |
+|---|---|
+| Release version only (no `-SNAPSHOT`, no qualifier) | `maven-enforcer-plugin` `requireReleaseVersion` in the `release` profile, and `release-guard.py` |
+| All modules, the archetype default `joltVersion` and the four `llms-extras.txt` copies agree | `release-guard.py` |
+| Clean tree, `HEAD` is the annotated tag `vX.Y.Z`, `HEAD` is on `origin/main` | `release-guard.py` |
+| Every CI check on `HEAD` succeeded | `release-guard.py` (reads GitHub check runs with `gh`) |
+| `docs/RELEASE-X.Y.Z.md` exists | `release-guard.py` |
+| Version not already on Central | `release-guard.py` (HTTP check against `repo1.maven.org`) |
+| Guard runs before any upload | `exec-maven-plugin` in the root module's `deploy` phase, ahead of `central-publishing-maven-plugin` |
+| Human approval of the final release | `autoPublish=false`: a maintainer presses Publish in the Central portal |
+| No credentials in CI | Central token and GPG key live only in the maintainer's `~/.m2/settings.xml` and keyring |
+| Tracked checklist | a **Release checklist** issue (`.github/ISSUE_TEMPLATE/release.md`) per version |
+
+Run `python scripts/release-guard.py` by hand before deploying; it prints every failing control.
+
+## 6. Release
+
+1. Open a **Release checklist** issue for the version and work through it.
+2. Set the release version in all poms (drop any `-SNAPSHOT`), update `jolt-archetype` default `joltVersion` and `llms-extras.txt`, write `docs/RELEASE-X.Y.Z.md`, and merge the release PR once CI is green.
+3. On the merged `main` commit: `git tag -a vX.Y.Z -m "Jolt X.Y.Z"` and `git push origin vX.Y.Z`.
+4. Run `python scripts/release-guard.py`, export `GPG_PASSPHRASE`, then run `mvn -B -P release clean deploy`. The guard runs again inside Maven before upload.
    - `examples/todos-solid` lives in the `examples` profile (`activeByDefault=true`). Passing `-P release` automatically deactivates default-active profiles, so `examples/todos-solid` is excluded from the release reactor while `jolt-core`, `jolt-auth`, `jolt-mcp`, `jolt-db`, `jolt-dev`, and `jolt-archetype` are built, signed, and staged.
-4. `autoPublish` is `false`. Open https://central.sonatype.com/publishing/deployments, confirm validation passes, then click Publish.
+5. `autoPublish` is `false`. Open https://central.sonatype.com/publishing/deployments, confirm validation passes, then click Publish. Create the GitHub release from the tag with the release notes and close the checklist issue.
 
-## 6. Roll back
+## 7. Roll back
 
 - A deployment that is validated but not yet published: click Drop in the Deployments page. Nothing is released.
 - After publishing, Central versions are immutable and cannot be deleted. Fix forward: publish `X.Y.Z+1` and note the bad version in the release notes.
