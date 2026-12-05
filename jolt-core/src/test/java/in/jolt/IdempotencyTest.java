@@ -4,10 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import in.jolt.IdempotencyStore.Claim;
+import in.jolt.IdempotencyStore.Key;
+import in.jolt.IdempotencyStore.Stored;
 import in.jolt.test.JoltTest;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -310,5 +315,227 @@ class IdempotencyTest {
                 // rejected as intended
             }
         }
+    }
+
+    @Test
+    void refusalsReturnProblemJsonWithRequestIdAndRetryAfter() throws Exception {
+        String problemType = "application/problem+json; charset=utf-8";
+        App requiredApp = Jolt.create(JoltConfig.defaults().problemJson(true));
+        requiredApp.use(RequestId.middleware());
+        requiredApp.use(Idempotency.keys().required());
+        requiredApp.post("/orders", (req, res) -> res.status(201).text("ok"));
+
+        JoltTest.of(requiredApp)
+                .post("/orders")
+                .header("X-Request-Id", "req-missing")
+                .expect(400)
+                .header("Content-Type", problemType)
+                .header("X-Request-Id", "req-missing")
+                .jsonEquals("status", 400)
+                .jsonEquals("detail", "Idempotency-Key header is required")
+                .jsonEquals("requestId", "req-missing");
+
+        JoltTest.of(requiredApp)
+                .post("/orders")
+                .header("Idempotency-Key", "bad key")
+                .header("X-Request-Id", "req-invalid")
+                .expect(400)
+                .header("Content-Type", problemType)
+                .header("X-Request-Id", "req-invalid")
+                .jsonEquals("status", 400)
+                .jsonEquals("detail", "Idempotency-Key must be 1 to 128 printable ASCII characters")
+                .jsonEquals("requestId", "req-invalid");
+
+        JoltTest.of(requiredApp)
+                .post("/orders")
+                .header("Idempotency-Key", "k-scope")
+                .header("X-Request-Id", "req-scope")
+                .remoteAddress(null)
+                .expect(400)
+                .header("Content-Type", problemType)
+                .header("X-Request-Id", "req-scope")
+                .jsonEquals("status", 400)
+                .jsonEquals("detail", "Idempotency needs an authenticated or addressable client")
+                .jsonEquals("requestId", "req-scope");
+
+        JoltTest.of(requiredApp)
+                .post("/orders")
+                .header("Idempotency-Key", "k-mismatch")
+                .text("a")
+                .expect(201);
+        JoltTest.of(requiredApp)
+                .post("/orders")
+                .header("Idempotency-Key", "k-mismatch")
+                .header("X-Request-Id", "req-mismatch")
+                .text("b")
+                .expect(422)
+                .header("Content-Type", problemType)
+                .header("X-Request-Id", "req-mismatch")
+                .jsonEquals("status", 422)
+                .jsonEquals("detail", "Idempotency-Key was already used with a different request")
+                .jsonEquals("requestId", "req-mismatch");
+
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        App slowApp = Jolt.create(JoltConfig.defaults().problemJson(true));
+        slowApp.use(RequestId.middleware());
+        slowApp.use(Idempotency.keys());
+        slowApp.post(
+                "/slow",
+                (req, res) -> {
+                    entered.countDown();
+                    try {
+                        release.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    res.status(201).text("done");
+                });
+        Thread first =
+                Thread.ofVirtual()
+                        .start(
+                                () ->
+                                        JoltTest.of(slowApp)
+                                                .post("/slow")
+                                                .header("Idempotency-Key", "k-flight")
+                                                .expect(201));
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        JoltTest.of(slowApp)
+                .post("/slow")
+                .header("Idempotency-Key", "k-flight")
+                .header("X-Request-Id", "req-flight")
+                .expect(409)
+                .header("Content-Type", problemType)
+                .header("Retry-After", "1")
+                .header("X-Request-Id", "req-flight")
+                .jsonEquals("status", 409)
+                .jsonEquals("detail", "A request with this Idempotency-Key is in progress")
+                .jsonEquals("requestId", "req-flight");
+        release.countDown();
+        first.join(5000);
+
+        IdempotencyStore fullStore =
+                IdempotencyStore.inMemory(1, 10, Duration.ofHours(1), Duration.ofMinutes(5));
+        fullStore.begin(new Key("other", "1"), "f");
+        App fullApp = Jolt.create(JoltConfig.defaults().problemJson(true));
+        fullApp.use(RequestId.middleware());
+        fullApp.use(Idempotency.keys().store(fullStore));
+        fullApp.post("/orders", (req, res) -> res.status(201).text("ok"));
+        JoltTest.of(fullApp)
+                .post("/orders")
+                .header("Idempotency-Key", "k-full")
+                .header("X-Request-Id", "req-full")
+                .expect(503)
+                .header("Content-Type", problemType)
+                .header("Retry-After", "1")
+                .header("X-Request-Id", "req-full")
+                .jsonEquals("status", 503)
+                .jsonEquals("detail", "Too many idempotent requests in progress")
+                .jsonEquals("requestId", "req-full");
+    }
+
+    @Test
+    void onErrorHttpExceptionInterceptsIdempotencyRefusals() {
+        App app = Jolt.create();
+        app.use(Idempotency.keys().required());
+        app.post("/orders", (req, res) -> res.status(201).text("ok"));
+        app.onError(
+                HttpException.class,
+                e -> Reply.status(e.status(), Map.of("intercepted", e.getMessage())));
+
+        JoltTest.of(app)
+                .post("/orders")
+                .expect(400)
+                .jsonEquals("intercepted", "Idempotency-Key header is required");
+
+        IdempotencyStore inFlightStore =
+                new IdempotencyStore() {
+                    @Override
+                    public Claim begin(Key key, String fingerprint) {
+                        return Claim.inFlight();
+                    }
+
+                    @Override
+                    public void complete(Key key, Stored response) {}
+
+                    @Override
+                    public void release(Key key) {}
+                };
+        App inFlightApp = Jolt.create();
+        inFlightApp.use(Idempotency.keys().store(inFlightStore));
+        inFlightApp.post("/orders", (req, res) -> res.status(201).text("ok"));
+        inFlightApp.onError(
+                HttpException.class,
+                e -> Reply.status(e.status(), Map.of("intercepted", e.getMessage())));
+
+        JoltTest.of(inFlightApp)
+                .post("/orders")
+                .header("Idempotency-Key", "k-flight")
+                .expect(409)
+                .header("Retry-After", "1")
+                .jsonEquals("intercepted", "A request with this Idempotency-Key is in progress");
+    }
+
+    @Test
+    void replayedResponseCarriesSecondRequestId() {
+        App app = Jolt.create();
+        app.use(RequestId.middleware());
+        app.use(Idempotency.keys());
+        app.post(
+                "/orders",
+                (req, res) -> res.status(201).json(Map.of("order", runs.incrementAndGet())));
+
+        JoltTest.of(app)
+                .post("/orders")
+                .header("Idempotency-Key", "k-req-id")
+                .header("X-Request-Id", "first-req-id")
+                .expect(201)
+                .header("X-Request-Id", "first-req-id");
+
+        JoltTest.of(app)
+                .post("/orders")
+                .header("Idempotency-Key", "k-req-id")
+                .header("X-Request-Id", "second-req-id")
+                .expect(201)
+                .header("Idempotency-Replayed", "true")
+                .header("X-Request-Id", "second-req-id")
+                .bodyContains("\"order\":1");
+        assertEquals(1, runs.get());
+
+        Stored customStored =
+                new Stored(
+                        201,
+                        List.of(
+                                Map.entry("X-Request-Id", "stale-first-id"),
+                                Map.entry("x-request-id", "stale-lower-id"),
+                                Map.entry("X-Custom", "kept")),
+                        "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+        IdempotencyStore customStore =
+                new IdempotencyStore() {
+                    @Override
+                    public Claim begin(Key key, String fingerprint) {
+                        return Claim.completed(customStored);
+                    }
+
+                    @Override
+                    public void complete(Key key, Stored response) {}
+
+                    @Override
+                    public void release(Key key) {}
+                };
+        App customApp = Jolt.create();
+        customApp.use(RequestId.middleware());
+        customApp.use(Idempotency.keys().store(customStore));
+        customApp.post("/orders", (req, res) -> res.status(201).text("unexpected"));
+
+        JoltTest.of(customApp)
+                .post("/orders")
+                .header("Idempotency-Key", "k-custom")
+                .header("X-Request-Id", "fresh-second-id")
+                .expect(201)
+                .header("Idempotency-Replayed", "true")
+                .header("X-Request-Id", "fresh-second-id")
+                .header("X-Custom", "kept")
+                .bodyContains("\"ok\":true");
     }
 }

@@ -120,6 +120,13 @@ public final class FeatureContext {
         return this;
     }
 
+    /** Registers a pre-drain shutdown hook run before in-flight requests drain. */
+    public FeatureContext onDraining(Runnable hook) {
+        app.validateDrainingHook(hook);
+        stagedCommits.add(() -> app.onDraining(hook));
+        return this;
+    }
+
     public FeatureContext onStop(Runnable hook) {
         app.validateHook(null, hook);
         stagedCommits.add(() -> app.onStop(hook));

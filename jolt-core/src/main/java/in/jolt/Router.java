@@ -19,11 +19,13 @@ public class Router {
 
     private record Layer(String prefix, Middleware middleware) {}
 
-    private record Mount(String prefix, Router router) {}
+    private record Mount(String prefix, Router router, String feature) {}
+
+    private record Bound(Handler handler, int specIndex) {}
 
     private final List<Layer> layers = new ArrayList<>();
     private final List<Mount> mounts = new ArrayList<>();
-    private final Map<String, RouteTrie<Handler>> routes = new HashMap<>();
+    private final Map<String, RouteTrie<Bound>> routes = new HashMap<>();
     private final List<Route> defs = new ArrayList<>();
     private final List<RouteSpec> specs = new ArrayList<>();
 
@@ -405,7 +407,11 @@ public class Router {
 
     /** Mounts {@code router} under {@code prefix}. The longest matching prefix wins. */
     public Router use(String prefix, Router router) {
-        mounts.add(new Mount(normalize(prefix), router));
+        return useFeature(prefix, router, null);
+    }
+
+    Router useFeature(String prefix, Router router, String feature) {
+        mounts.add(new Mount(normalize(prefix), router, feature));
         mounts.sort(Comparator.comparingInt((Mount m) -> m.prefix.length()).reversed());
         return this;
     }
@@ -434,7 +440,8 @@ public class Router {
             String capability,
             Class<?> inputType,
             OutcomeMap<?> outcomes) {
-        routes.computeIfAbsent(method, k -> new RouteTrie<>()).insert(path, h);
+        int idx = specs.size();
+        routes.computeIfAbsent(method, k -> new RouteTrie<>()).insert(path, new Bound(h, idx));
         String normalizedPath = path.startsWith("/") ? path : "/" + path;
         defs.add(new Route(method, normalizedPath, null));
         specs.add(new RouteSpec(method, normalizedPath, null, capability, inputType, outcomes));
@@ -442,12 +449,23 @@ public class Router {
     }
 
     void run(Request req, Response res, String path, Middleware.Next done) throws Exception {
+        run(req, res, path, "", null, done);
+    }
+
+    private void run(
+            Request req,
+            Response res,
+            String path,
+            String mountPrefix,
+            String featureName,
+            Middleware.Next done)
+            throws Exception {
         List<Middleware> chain =
                 layers.stream()
                         .filter(l -> matches(l.prefix, path))
                         .map(Layer::middleware)
                         .toList();
-        step(chain, 0, req, res, path, done);
+        step(chain, 0, req, res, path, mountPrefix, featureName, done);
     }
 
     private void step(
@@ -456,42 +474,83 @@ public class Router {
             Request req,
             Response res,
             String path,
+            String mountPrefix,
+            String featureName,
             Middleware.Next done)
             throws Exception {
         if (i < chain.size()) {
-            chain.get(i).handle(req, res, () -> step(chain, i + 1, req, res, path, done));
+            chain.get(i)
+                    .handle(
+                            req,
+                            res,
+                            () ->
+                                    step(
+                                            chain,
+                                            i + 1,
+                                            req,
+                                            res,
+                                            path,
+                                            mountPrefix,
+                                            featureName,
+                                            done));
         } else {
-            mount(0, req, res, path, done);
+            mount(0, req, res, path, mountPrefix, featureName, done);
         }
     }
 
-    private void mount(int from, Request req, Response res, String path, Middleware.Next done)
+    private void mount(
+            int from,
+            Request req,
+            Response res,
+            String path,
+            String mountPrefix,
+            String featureName,
+            Middleware.Next done)
             throws Exception {
         int i = from;
         while (i < mounts.size() && !matches(mounts.get(i).prefix, path)) {
             i++;
         }
         if (i == mounts.size()) {
-            invoke(req, res, path, done);
+            invoke(req, res, path, mountPrefix, featureName, done);
             return;
         }
         Mount m = mounts.get(i);
         int next = i + 1;
         String rest = path.substring(m.prefix.length());
+        String nextPrefix = joinPath(mountPrefix, m.prefix);
+        String nextFeature = m.feature != null ? m.feature : featureName;
         m.router.run(
-                req, res, rest.isEmpty() ? "/" : rest, () -> mount(next, req, res, path, done));
+                req,
+                res,
+                rest.isEmpty() ? "/" : rest,
+                nextPrefix,
+                nextFeature,
+                () -> mount(next, req, res, path, mountPrefix, featureName, done));
     }
 
-    private void invoke(Request req, Response res, String path, Middleware.Next done)
+    private void invoke(
+            Request req,
+            Response res,
+            String path,
+            String mountPrefix,
+            String featureName,
+            Middleware.Next done)
             throws Exception {
         String method = req.method();
-        RouteTrie.Match<Handler> hit = find(method, path);
+        RouteTrie.Match<Bound> hit = find(method, path);
         if (hit == null && method.equals("HEAD")) {
             hit = find("GET", path);
         }
         if (hit != null) {
+            Bound bound = hit.value();
+            RouteSpec spec = specs.get(bound.specIndex());
+            String resolvedFeature = spec.feature() != null ? spec.feature() : featureName;
+            RouteSpec resolved =
+                    spec.withPath(joinPath(mountPrefix, spec.path())).withFeature(resolvedFeature);
+            req.matchedRoute(resolved);
             req.params(hit.params());
-            hit.value().handle(req, res);
+            bound.handler().handle(req, res);
             return;
         }
         TreeSet<String> allowed = new TreeSet<>();
@@ -510,8 +569,8 @@ public class Router {
                 method.equals("OPTIONS") ? HttpStatus.NO_CONTENT : HttpStatus.METHOD_NOT_ALLOWED);
     }
 
-    private RouteTrie.Match<Handler> find(String method, String path) {
-        RouteTrie<Handler> trie = routes.get(method);
+    private RouteTrie.Match<Bound> find(String method, String path) {
+        RouteTrie<Bound> trie = routes.get(method);
         return trie == null ? null : trie.find(path);
     }
 

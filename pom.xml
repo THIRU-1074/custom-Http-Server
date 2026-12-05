@@ -6,7 +6,7 @@
 
   <groupId>io.github.thiru-1074</groupId>
   <artifactId>jolt-parent</artifactId>
-  <version>0.5.1</version>
+  <version>0.6.0</version>
   <packaging>pom</packaging>
 
   <name>Jolt</name>
@@ -38,7 +38,6 @@
     <module>jolt-db</module>
     <module>jolt-dev</module>
     <module>jolt-archetype</module>
-    <module>examples/todos-solid</module>
   </modules>
 
   <properties>
@@ -160,6 +159,15 @@
   </build>
   <profiles>
     <profile>
+      <id>examples</id>
+      <activation>
+        <activeByDefault>true</activeByDefault>
+      </activation>
+      <modules>
+        <module>examples/todos-solid</module>
+      </modules>
+    </profile>
+    <profile>
       <id>jitpack</id>
       <activation>
         <property>
@@ -256,9 +264,50 @@
             </executions>
           </plugin>
           <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-enforcer-plugin</artifactId>
+            <version>3.5.0</version>
+            <executions>
+              <execution>
+                <id>enforce-release-version</id>
+                <goals>
+                  <goal>enforce</goal>
+                </goals>
+                <configuration>
+                  <rules>
+                    <requireReleaseVersion>
+                      <message>Maven Central only takes release versions (CONSTITUTION.md rule 12).</message>
+                    </requireReleaseVersion>
+                  </rules>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <inherited>false</inherited>
+            <executions>
+              <execution>
+                <id>release-guard</id>
+                <phase>deploy</phase>
+                <goals>
+                  <goal>exec</goal>
+                </goals>
+                <configuration>
+                  <executable>python</executable>
+                  <workingDirectory>${project.basedir}</workingDirectory>
+                  <arguments>
+                    <argument>scripts/release-guard.py</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
             <groupId>org.sonatype.central</groupId>
             <artifactId>central-publishing-maven-plugin</artifactId>
-            <version>0.7.0</version>
+            <version>0.12.0</version>
             <extensions>true</extensions>
             <configuration>
               <publishingServerId>central</publishingServerId>

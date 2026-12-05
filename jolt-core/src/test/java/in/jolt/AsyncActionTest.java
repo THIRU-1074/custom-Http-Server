@@ -4,17 +4,26 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import in.jolt.ActionStore.StoredAction;
 import in.jolt.test.JoltTest;
+import java.io.IOException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -512,5 +521,562 @@ class AsyncActionTest {
         assertEquals(List.of("progress", "done"), names);
         assertTrue(events.get(0).data().contains("\"retrying\""), events.get(0).data());
         assertTrue(events.get(1).data().contains("\"status\":\"done\""), events.get(1).data());
+    }
+
+    @Test
+    void rapidFailWaitAndImmediateResumeNeverSeesStaleActiveRun() {
+        AtomicBoolean shouldFail = new AtomicBoolean(true);
+        AtomicInteger runs = new AtomicInteger();
+
+        AsyncAction<Void, Map<String, Object>> action =
+                AsyncAction.create(
+                        "/stress-resume",
+                        ctx -> {
+                            int n = runs.incrementAndGet();
+                            if (shouldFail.get()) {
+                                throw new IllegalStateException("transient-" + n);
+                            }
+                            return Map.of("run", n);
+                        });
+        App app = Jolt.create().action(action);
+        var client = JoltTest.of(app);
+
+        for (int i = 0; i < 50; i++) {
+            shouldFail.set(true);
+            var failed = client.post("/stress-resume?wait=5").expect(200);
+            failed.jsonEquals("status", "failed");
+            String id = (String) failed.jsonField("id");
+
+            shouldFail.set(false);
+            assertTrue(action.resume(id), "iteration " + i);
+
+            var done = client.get("/stress-resume/" + id + "?wait=5").expect(200);
+            int expectedRun = (i + 1) * 2;
+            done.jsonEquals("status", "done").jsonEquals("result.run", expectedRun);
+            assertEquals(expectedRun, runs.get());
+        }
+    }
+
+    @Test
+    void waitersAreReleasedOnlyAfterTheRunLeavesActiveRuns() throws Exception {
+        AtomicReference<CountDownLatch> gate = new AtomicReference<>();
+        AtomicBoolean fail = new AtomicBoolean();
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/ordered",
+                        ctx -> {
+                            gate.get().await(5, TimeUnit.SECONDS);
+                            if (fail.get()) {
+                                throw new IllegalStateException("boom");
+                            }
+                            return "ok";
+                        });
+        var client = JoltTest.of(Jolt.create().action(action));
+
+        for (String outcome : List.of("done", "failed", "cancelled")) {
+            CountDownLatch release = new CountDownLatch(1);
+            gate.set(release);
+            fail.set(outcome.equals("failed"));
+            String id = (String) client.post("/ordered").expect(202).jsonField("id");
+            CompletableFuture<Boolean> activeAtRelease =
+                    action.activeCompletion(id)
+                            .thenApply(finished -> action.activeCompletion(id) != null);
+            if (outcome.equals("cancelled")) {
+                client.delete("/ordered/" + id).expect(200);
+            } else {
+                release.countDown();
+            }
+            assertFalse(activeAtRelease.get(5, TimeUnit.SECONDS), outcome);
+            client.get("/ordered/" + id).expect(200).jsonEquals("status", outcome);
+        }
+    }
+
+    @Test
+    void resumeAfterStoreShowsFailedWaitsForTheFinishingRun() throws Exception {
+        GatedStore store = new GatedStore();
+        AtomicBoolean fail = new AtomicBoolean(true);
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/gated-resume",
+                        AsyncActionOptions.defaults().store(store),
+                        ctx -> {
+                            if (fail.get()) {
+                                throw new IllegalStateException("transient");
+                            }
+                            return "recovered";
+                        });
+        var client = JoltTest.of(Jolt.create().action(action));
+        store.pauseOnFailedSave.set(true);
+
+        String id = (String) client.post("/gated-resume").expect(202).jsonField("id");
+        assertTrue(store.paused.await(5, TimeUnit.SECONDS));
+        assertEquals("failed", store.find(id).orElseThrow().status());
+
+        fail.set(false);
+        AtomicReference<Boolean> resumed = new AtomicReference<>();
+        Thread resumer = new Thread(() -> resumed.set(action.resume(id)));
+        resumer.start();
+        assertTrue(parkedInResume(resumer));
+        CompletableFuture<StoredAction> finishing = action.activeCompletion(id);
+        assertNotNull(finishing);
+        assertFalse(finishing.isDone());
+        assertTimeoutPreemptively(
+                Duration.ofSeconds(5),
+                () -> client.post("/gated-resume?wait=5").expect(200).jsonEquals("status", "done"));
+
+        store.release.countDown();
+        resumer.join(Duration.ofSeconds(5));
+        assertFalse(resumer.isAlive());
+
+        assertEquals(Boolean.TRUE, resumed.get());
+        client.get("/gated-resume/" + id + "?wait=5")
+                .expect(200)
+                .jsonEquals("status", "done")
+                .jsonEquals("result", "recovered");
+    }
+
+    @Test
+    void deleteRacingCompletionLeavesWaitersToTheFinishingRun() throws Exception {
+        GatedStore store = new GatedStore();
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/gated-delete", AsyncActionOptions.defaults().store(store), ctx -> "ok");
+        var client = JoltTest.of(Jolt.create().action(action));
+        store.pauseOnTerminalSteps.set(true);
+
+        String id = (String) client.post("/gated-delete").expect(202).jsonField("id");
+        assertTrue(store.paused.await(5, TimeUnit.SECONDS));
+        CompletableFuture<StoredAction> completion = action.activeCompletion(id);
+        assertNotNull(completion);
+
+        client.delete("/gated-delete/" + id).expect(200).jsonEquals("status", "done");
+        assertFalse(completion.isDone());
+        assertNotNull(action.activeCompletion(id));
+
+        store.release.countDown();
+        assertEquals("done", completion.get(5, TimeUnit.SECONDS).status());
+        assertNull(action.activeCompletion(id));
+        List<String> names =
+                client.get("/gated-delete/" + id + "/events").expect(200).events().stream()
+                        .map(JoltTest.Event::name)
+                        .toList();
+        assertEquals(List.of("done"), names);
+    }
+
+    @Test
+    void terminalStoreWriteFailureReleasesWaitersAndKeepsTheActionUsable() {
+        GatedStore store = new GatedStore();
+        AtomicBoolean fail = new AtomicBoolean();
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/store-down",
+                        AsyncActionOptions.defaults().store(store),
+                        ctx -> {
+                            if (fail.get()) {
+                                throw new IllegalStateException("handler");
+                            }
+                            return "ok";
+                        });
+        var client = JoltTest.of(Jolt.create().action(action));
+
+        for (boolean handlerFails : new boolean[] {true, false}) {
+            store.failTerminalSaves.set(true);
+            fail.set(handlerFails);
+            String id =
+                    assertTimeoutPreemptively(
+                            Duration.ofSeconds(5),
+                            () ->
+                                    (String)
+                                            client.post("/store-down?wait=10")
+                                                    .expect(202)
+                                                    .jsonField("id"));
+            assertNull(action.activeCompletion(id));
+            assertEquals("running", store.find(id).orElseThrow().status());
+
+            store.failTerminalSaves.set(false);
+            fail.set(false);
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(5),
+                    () ->
+                            client.post("/store-down?wait=5")
+                                    .expect(200)
+                                    .jsonEquals("status", "done"));
+            assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(5), () -> action.resume(id)));
+            client.get("/store-down/" + id + "?wait=5").expect(200).jsonEquals("status", "done");
+        }
+    }
+
+    @Test
+    void cancelWhoseStoreWriteFailsStillInterruptsAndReleasesTheRun() throws Exception {
+        GatedStore store = new GatedStore();
+        AtomicBoolean block = new AtomicBoolean(true);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/cancel-down",
+                        AsyncActionOptions.defaults().store(store),
+                        ctx -> {
+                            if (block.get()) {
+                                started.countDown();
+                                try {
+                                    new CountDownLatch(1).await(10, TimeUnit.SECONDS);
+                                } catch (InterruptedException e) {
+                                    interrupted.countDown();
+                                    throw e;
+                                }
+                            }
+                            return "ok";
+                        });
+        var client = JoltTest.of(Jolt.create().action(action));
+        String id = (String) client.post("/cancel-down").expect(202).jsonField("id");
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        CompletableFuture<StoredAction> completion = action.activeCompletion(id);
+
+        store.failTerminalSaves.set(true);
+        client.delete("/cancel-down/" + id).expect(500);
+        assertTrue(interrupted.await(5, TimeUnit.SECONDS));
+        assertTrue(completion.isDone());
+
+        store.failTerminalSaves.set(false);
+        block.set(false);
+        assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(5), () -> action.resume(id)));
+        client.get("/cancel-down/" + id + "?wait=5").expect(200).jsonEquals("status", "done");
+    }
+
+    @Test
+    void deleteThatReadsBeforeTheRunFinishesNeverOverwritesDone() throws Exception {
+        GatedStore store = new GatedStore();
+        CountDownLatch finish = new CountDownLatch(1);
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/delete-order",
+                        AsyncActionOptions.defaults().store(store),
+                        ctx -> {
+                            finish.await(5, TimeUnit.SECONDS);
+                            return "kept";
+                        });
+        var client = JoltTest.of(Jolt.create().action(action));
+        String id = (String) client.post("/delete-order").expect(202).jsonField("id");
+        CompletableFuture<StoredAction> completion = action.activeCompletion(id);
+        store.pauseOnDeleterFind.set(true);
+
+        AtomicReference<Object> deleted = new AtomicReference<>();
+        Thread deleter =
+                new Thread(
+                        () ->
+                                deleted.set(
+                                        client.delete("/delete-order/" + id)
+                                                .expect(200)
+                                                .jsonField("status")),
+                        "deleter");
+        deleter.start();
+        assertTrue(store.paused.await(5, TimeUnit.SECONDS));
+        finish.countDown();
+        assertEquals("done", completion.get(5, TimeUnit.SECONDS).status());
+        store.release.countDown();
+        deleter.join(Duration.ofSeconds(5));
+        assertFalse(deleter.isAlive());
+
+        assertEquals("done", deleted.get());
+        client.get("/delete-order/" + id)
+                .expect(200)
+                .jsonEquals("status", "done")
+                .jsonEquals("result", "kept");
+        List<String> names =
+                client.get("/delete-order/" + id + "/events").expect(200).events().stream()
+                        .map(JoltTest.Event::name)
+                        .toList();
+        assertEquals(List.of("done"), names);
+    }
+
+    @Test
+    void failedCancelSaveKeepsResumeFromStartingASecondHandlerWhileTheFirstIsAlive()
+            throws Exception {
+        GatedStore store = new GatedStore();
+        AtomicInteger entries = new AtomicInteger();
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger maxInFlight = new AtomicInteger();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch finishFirst = new CountDownLatch(1);
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/stubborn",
+                        AsyncActionOptions.defaults().store(store),
+                        ctx -> {
+                            int n = entries.incrementAndGet();
+                            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+                            try {
+                                if (n == 1) {
+                                    started.countDown();
+                                    awaitIgnoringInterrupts(finishFirst);
+                                }
+                                return "run-" + n;
+                            } finally {
+                                inFlight.decrementAndGet();
+                            }
+                        });
+        var client = JoltTest.of(Jolt.create().action(action));
+        String id = (String) client.post("/stubborn").expect(202).jsonField("id");
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+
+        store.failTerminalSaves.set(true);
+        client.delete("/stubborn/" + id).expect(500);
+        store.failTerminalSaves.set(false);
+
+        AtomicReference<Boolean> resumed = new AtomicReference<>();
+        Thread resumer = new Thread(() -> resumed.set(action.resume(id)));
+        resumer.start();
+        assertTrue(parkedInResume(resumer));
+        assertEquals(1, entries.get());
+        assertTrue(action.activeCompletion(id).isDone());
+
+        finishFirst.countDown();
+        resumer.join(Duration.ofSeconds(5));
+        assertFalse(resumer.isAlive());
+        assertEquals(Boolean.TRUE, resumed.get());
+        client.get("/stubborn/" + id + "?wait=5")
+                .expect(200)
+                .jsonEquals("status", "done")
+                .jsonEquals("result", "run-2");
+        assertEquals(2, entries.get());
+        assertEquals(1, maxInFlight.get());
+    }
+
+    @Test
+    void deleteLosingToAFinishingRunReportsTheStoredStatus() throws Exception {
+        GatedStore store = new GatedStore();
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/lost-race", AsyncActionOptions.defaults().store(store), ctx -> "ok");
+        var client = JoltTest.of(Jolt.create().action(action));
+        store.pauseBeforeDoneSave.set(true);
+        store.failTerminalSaves.set(true);
+
+        String id = (String) client.post("/lost-race").expect(202).jsonField("id");
+        assertTrue(store.paused.await(5, TimeUnit.SECONDS));
+        client.delete("/lost-race/" + id).expect(200).jsonEquals("status", "running");
+
+        store.release.countDown();
+        client.get("/lost-race/" + id + "?wait=5").expect(200).jsonEquals("status", "running");
+    }
+
+    @Test
+    void retriedDeleteAfterFailedCancelSavePersistsCancelledOnce() throws Exception {
+        GatedStore store = new GatedStore();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/retry-delete",
+                        AsyncActionOptions.defaults().store(store),
+                        ctx -> {
+                            started.countDown();
+                            awaitIgnoringInterrupts(finish);
+                            return "late";
+                        });
+        var client = JoltTest.of(Jolt.create().action(action));
+        String id = (String) client.post("/retry-delete").expect(202).jsonField("id");
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+
+        store.failTerminalSaves.set(true);
+        client.delete("/retry-delete/" + id).expect(500);
+        store.failTerminalSaves.set(false);
+        client.delete("/retry-delete/" + id).expect(200).jsonEquals("status", "cancelled");
+        assertEquals("cancelled", store.find(id).orElseThrow().status());
+
+        finish.countDown();
+        List<String> names =
+                client.get("/retry-delete/" + id + "/events").expect(200).events().stream()
+                        .map(JoltTest.Event::name)
+                        .toList();
+        assertEquals(List.of("cancelled"), names);
+        client.get("/retry-delete/" + id).expect(200).jsonEquals("status", "cancelled");
+        assertFalse(action.resume(id));
+    }
+
+    @Test
+    void publishFailureAfterSaveIsLoggedApartFromRecordFailure() {
+        GatedStore store = new GatedStore();
+        store.failStepsOnActionThread.set(true);
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/publish-down", AsyncActionOptions.defaults().store(store), ctx -> "ok");
+        var client = JoltTest.of(Jolt.create().action(action));
+        try (LogCapture logs = new LogCapture()) {
+            String id =
+                    (String)
+                            client.post("/publish-down?wait=5")
+                                    .expect(200)
+                                    .jsonEquals("status", "done")
+                                    .jsonField("id");
+            assertNull(action.activeCompletion(id));
+            assertTrue(logs.any("could not publish status done"));
+            assertFalse(logs.any("could not record"));
+        }
+    }
+
+    @Test
+    void checkedStoreFailureOnTerminalSaveIsLogged() {
+        GatedStore store = new GatedStore();
+        store.sneakyTerminalSaves.set(true);
+        AsyncAction<Void, String> action =
+                AsyncAction.create(
+                        "/sneaky", AsyncActionOptions.defaults().store(store), ctx -> "ok");
+        var client = JoltTest.of(Jolt.create().action(action));
+        try (LogCapture logs = new LogCapture()) {
+            String id = (String) client.post("/sneaky?wait=5").expect(202).jsonField("id");
+            assertTrue(logs.any("could not record status done: java.io.IOException"));
+            assertEquals("running", store.find(id).orElseThrow().status());
+        }
+    }
+
+    private static final class LogCapture extends Handler implements AutoCloseable {
+        private final java.util.logging.Logger jul = java.util.logging.Logger.getLogger("in.jolt");
+        private final List<String> messages = new CopyOnWriteArrayList<>();
+
+        LogCapture() {
+            jul.addHandler(this);
+        }
+
+        boolean any(String fragment) {
+            return messages.stream().anyMatch(m -> m != null && m.contains(fragment));
+        }
+
+        @Override
+        public void publish(LogRecord record) {
+            messages.add(record.getMessage());
+        }
+
+        @Override
+        public void flush() {}
+
+        @Override
+        public void close() {
+            jul.removeHandler(this);
+        }
+    }
+
+    private static boolean parkedInResume(Thread t) {
+        while (true) {
+            Thread.State state = t.getState();
+            if (state == Thread.State.TERMINATED) {
+                return false;
+            }
+            if (state == Thread.State.TIMED_WAITING
+                    && Arrays.stream(t.getStackTrace())
+                            .anyMatch(
+                                    f ->
+                                            f.getClassName().equals(AsyncAction.class.getName())
+                                                    && f.getMethodName().equals("resume"))) {
+                return true;
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    private static void awaitIgnoringInterrupts(CountDownLatch latch) {
+        while (true) {
+            try {
+                latch.await(5, TimeUnit.SECONDS);
+                return;
+            } catch (InterruptedException ignored) {
+                // a step that ignores interrupts, like an uninterruptible blocking call
+            }
+        }
+    }
+
+    private static final class GatedStore implements ActionStore {
+        private final ActionStore delegate = ActionStore.inMemory();
+        final AtomicBoolean pauseOnFailedSave = new AtomicBoolean();
+        final AtomicBoolean pauseOnTerminalSteps = new AtomicBoolean();
+        final AtomicBoolean failTerminalSaves = new AtomicBoolean();
+        final AtomicBoolean pauseBeforeDoneSave = new AtomicBoolean();
+        final AtomicBoolean pauseOnDeleterFind = new AtomicBoolean();
+        final AtomicBoolean failStepsOnActionThread = new AtomicBoolean();
+        final AtomicBoolean sneakyTerminalSaves = new AtomicBoolean();
+
+        @SuppressWarnings("unchecked")
+        private static <T extends Throwable> T sneaky(Throwable t) throws T {
+            throw (T) t;
+        }
+
+        final CountDownLatch paused = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+
+        private void pause() {
+            paused.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        @Override
+        public void save(StoredAction action) {
+            if ("done".equals(action.status()) && pauseBeforeDoneSave.compareAndSet(true, false)) {
+                pause();
+            }
+            if (sneakyTerminalSaves.get() && !"running".equals(action.status())) {
+                throw GatedStore.<RuntimeException>sneaky(new IOException("disk"));
+            }
+            if (failTerminalSaves.get() && !"running".equals(action.status())) {
+                throw new IllegalStateException("store unavailable");
+            }
+            delegate.save(action);
+            if ("failed".equals(action.status()) && pauseOnFailedSave.compareAndSet(true, false)) {
+                pause();
+            }
+        }
+
+        @Override
+        public List<String> completedSteps(String actionId) {
+            if (failStepsOnActionThread.get()
+                    && Thread.currentThread().getName().startsWith("jolt-action-")) {
+                throw new IllegalStateException("steps unavailable");
+            }
+            if (Thread.currentThread().getName().startsWith("jolt-action-")
+                    && pauseOnTerminalSteps.compareAndSet(true, false)) {
+                pause();
+            }
+            return delegate.completedSteps(actionId);
+        }
+
+        @Override
+        public Optional<StoredAction> find(String id) {
+            Optional<StoredAction> found = delegate.find(id);
+            if (Thread.currentThread().getName().equals("deleter")
+                    && pauseOnDeleterFind.compareAndSet(true, false)) {
+                pause();
+            }
+            return found;
+        }
+
+        @Override
+        public Optional<StoredAction> findByIdempotencyKey(
+                String actionName, String owner, String key) {
+            return delegate.findByIdempotencyKey(actionName, owner, key);
+        }
+
+        @Override
+        public void saveStep(StoredStep step) {
+            delegate.saveStep(step);
+        }
+
+        @Override
+        public Optional<String> findStep(String actionId, String stepName) {
+            return delegate.findStep(actionId, stepName);
+        }
+
+        @Override
+        public List<StoredAction> findRunning(String actionName) {
+            return delegate.findRunning(actionName);
+        }
+
+        @Override
+        public void prune(long olderThanEpochMs, int maxRetained) {
+            delegate.prune(olderThanEpochMs, maxRetained);
+        }
     }
 }

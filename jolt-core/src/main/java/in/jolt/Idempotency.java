@@ -43,7 +43,8 @@ public final class Idempotency implements Middleware {
                     "transfer-encoding",
                     "connection",
                     "keep-alive",
-                    "idempotency-replayed");
+                    "idempotency-replayed",
+                    "x-request-id");
 
     private IdempotencyStore store = IdempotencyStore.inMemory();
     private boolean custom;
@@ -172,36 +173,35 @@ public final class Idempotency implements Middleware {
         String given = req.header(HEADER);
         if (given == null) {
             if (required) {
-                res.status(400).text("Idempotency-Key header is required");
-                return;
+                throw new HttpException(400, "Idempotency-Key header is required");
             }
             next.run();
             return;
         }
         if (!validKey(given)) {
-            res.status(400).text("Idempotency-Key must be 1 to 128 printable ASCII characters");
-            return;
+            throw new HttpException(
+                    400, "Idempotency-Key must be 1 to 128 printable ASCII characters");
         }
         String who = scope.apply(req);
         if (who == null) {
-            res.status(400).text("Idempotency needs an authenticated or addressable client");
-            return;
+            throw new HttpException(
+                    400, "Idempotency needs an authenticated or addressable client");
         }
         Key key = new Key(who, given);
         Claim claim = store.begin(key, fingerprint(req));
         switch (claim.state()) {
             case COMPLETED -> replay(res, claim.response());
             case MISMATCH ->
-                    res.status(422)
-                            .text("Idempotency-Key was already used with a different request");
-            case IN_FLIGHT ->
-                    res.status(409)
-                            .header("Retry-After", "1")
-                            .text("A request with this Idempotency-Key is in progress");
-            case FULL ->
-                    res.status(503)
-                            .header("Retry-After", "1")
-                            .text("Too many idempotent requests in progress");
+                    throw new HttpException(
+                            422, "Idempotency-Key was already used with a different request");
+            case IN_FLIGHT -> {
+                res.header("Retry-After", "1");
+                throw new HttpException(409, "A request with this Idempotency-Key is in progress");
+            }
+            case FULL -> {
+                res.header("Retry-After", "1");
+                throw new HttpException(503, "Too many idempotent requests in progress");
+            }
             case STARTED -> run(key, res, next);
         }
     }
@@ -246,7 +246,9 @@ public final class Idempotency implements Middleware {
     private static void replay(Response res, Stored s) {
         res.status(s.status());
         for (var h : s.headers()) {
-            res.header(h.getKey(), h.getValue());
+            if (!"x-request-id".equalsIgnoreCase(h.getKey())) {
+                res.header(h.getKey(), h.getValue());
+            }
         }
         res.header(REPLAYED, "true");
         if (s.body().length > 0) {

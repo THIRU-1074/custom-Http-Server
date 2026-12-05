@@ -5,6 +5,7 @@ import in.jolt.internal.json.BuiltInJsonMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -46,6 +47,7 @@ public final class AsyncAction<I, O> {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int MAX_IDEMPOTENCY_KEY = 128;
     private static final int MAX_WAIT_SECONDS = 30;
+    private static final Duration RESUME_WAIT = Duration.ofSeconds(5);
     private static final String STATUS_RUNNING = "running";
     private static final String STATUS_DONE = "done";
     private static final String STATUS_FAILED = "failed";
@@ -113,45 +115,72 @@ public final class AsyncAction<I, O> {
      */
     public boolean resume(String id) {
         Objects.requireNonNull(id, "id");
-        synchronized (admissionLock) {
-            if (activeRuns.containsKey(id)) {
+        long deadline = System.nanoTime() + RESUME_WAIT.toNanos();
+        while (true) {
+            CompletableFuture<Void> finishing;
+            synchronized (admissionLock) {
+                ActionRun active = activeRuns.get(id);
+                if (active == null) {
+                    return resumeInactive(id);
+                }
+                if (!active.isTerminal()) {
+                    return false;
+                }
+                finishing = active.exited;
+            }
+            try {
+                finishing.get(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            } catch (TimeoutException e) {
+                return false;
+            } catch (ExecutionException ignored) {
+                // never completed exceptionally
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 return false;
             }
-            Optional<StoredAction> found = options.store().find(id);
-            if (found.isEmpty()) {
-                return false;
-            }
-            StoredAction stored = found.get();
-            if (!path.equals(stored.actionName())
-                    || STATUS_DONE.equals(stored.status())
-                    || STATUS_CANCELLED.equals(stored.status())) {
-                return false;
-            }
-            I input = null;
-            if (inputType != null && stored.inputJson() != null) {
-                input = mapper.read(stored.inputJson().getBytes(StandardCharsets.UTF_8), inputType);
-            }
-            StoredAction running =
-                    new StoredAction(
-                            stored.id(),
-                            stored.actionName(),
-                            STATUS_RUNNING,
-                            stored.percent(),
-                            stored.stage(),
-                            stored.owner(),
-                            stored.idempotencyKey(),
-                            stored.inputJson(),
-                            null,
-                            null,
-                            options.clock().millis());
-            options.store().save(running);
-            publishedTerminal.remove(id);
-            hub.clearTopic(id);
-            ActionRun run = new ActionRun(running);
-            activeRuns.put(id, run);
-            startRun(run, input);
-            return true;
         }
+    }
+
+    private boolean resumeInactive(String id) {
+        Optional<StoredAction> found = options.store().find(id);
+        if (found.isEmpty()) {
+            return false;
+        }
+        StoredAction stored = found.get();
+        if (!path.equals(stored.actionName())
+                || STATUS_DONE.equals(stored.status())
+                || STATUS_CANCELLED.equals(stored.status())) {
+            return false;
+        }
+        I input = null;
+        if (inputType != null && stored.inputJson() != null) {
+            input = mapper.read(stored.inputJson().getBytes(StandardCharsets.UTF_8), inputType);
+        }
+        StoredAction running =
+                new StoredAction(
+                        stored.id(),
+                        stored.actionName(),
+                        STATUS_RUNNING,
+                        stored.percent(),
+                        stored.stage(),
+                        stored.owner(),
+                        stored.idempotencyKey(),
+                        stored.inputJson(),
+                        null,
+                        null,
+                        options.clock().millis());
+        options.store().save(running);
+        publishedTerminal.remove(id);
+        hub.clearTopic(id);
+        ActionRun run = new ActionRun(running);
+        activeRuns.put(id, run);
+        try {
+            startRun(run, input);
+        } catch (RuntimeException | Error e) {
+            activeRuns.remove(id, run);
+            throw e;
+        }
+        return true;
     }
 
     /** Resumes all {@code running} actions for this endpoint that are not active in memory. */
@@ -305,8 +334,8 @@ public final class AsyncAction<I, O> {
         String id = req.param("id");
         String status;
         synchronized (admissionLock) {
-            StoredAction fresh = findOwned(id, owner);
             ActionRun run = activeRuns.get(id);
+            StoredAction fresh = findOwned(id, owner);
             if (run != null) {
                 status = run.cancel().status();
             } else if (STATUS_RUNNING.equals(fresh.status())) {
@@ -430,10 +459,17 @@ public final class AsyncAction<I, O> {
                                         run.finishSuccess(output);
                                     } catch (Throwable t) {
                                         run.finishFailure(t);
+                                    } finally {
+                                        run.exit();
                                     }
                                 });
         run.setThread(thread);
         thread.start();
+    }
+
+    CompletableFuture<StoredAction> activeCompletion(String id) {
+        ActionRun run = activeRuns.get(id);
+        return run == null ? null : run.future;
     }
 
     private void shutdown() {
@@ -600,10 +636,12 @@ public final class AsyncAction<I, O> {
         private final AtomicBoolean cancelled = new AtomicBoolean();
         private final AtomicBoolean shuttingDown = new AtomicBoolean();
         private final CompletableFuture<StoredAction> future = new CompletableFuture<>();
+        private final CompletableFuture<Void> exited = new CompletableFuture<>();
         private final Object lock = new Object();
         private StoredAction current;
         private Thread thread;
-        private boolean terminal;
+        private volatile boolean terminal;
+        private boolean cancelUnsaved;
 
         private ActionRun(StoredAction initial) {
             this.id = initial.id();
@@ -620,6 +658,10 @@ public final class AsyncAction<I, O> {
             if (interrupt) {
                 thread.interrupt();
             }
+        }
+
+        private boolean isTerminal() {
+            return terminal;
         }
 
         private StoredAction snapshot() {
@@ -660,48 +702,41 @@ public final class AsyncAction<I, O> {
                     output == null
                             ? null
                             : new String(mapper.write(output), StandardCharsets.UTF_8);
-            boolean transitioned = false;
             StoredAction finished;
             synchronized (lock) {
-                if (!terminal && !cancelled.get()) {
-                    terminal = true;
-                    current =
-                            new StoredAction(
-                                    id,
-                                    current.actionName(),
-                                    STATUS_DONE,
-                                    100,
-                                    current.stage(),
-                                    owner,
-                                    current.idempotencyKey(),
-                                    current.inputJson(),
-                                    resultJson,
-                                    null,
-                                    options.clock().millis());
-                    options.store().save(current);
-                    transitioned = true;
+                if (terminal || cancelled.get()) {
+                    return;
                 }
+                terminal = true;
+                current =
+                        new StoredAction(
+                                id,
+                                current.actionName(),
+                                STATUS_DONE,
+                                100,
+                                current.stage(),
+                                owner,
+                                current.idempotencyKey(),
+                                current.inputJson(),
+                                resultJson,
+                                null,
+                                options.clock().millis());
                 finished = current;
             }
-            if (transitioned) {
-                publishTerminal(id, terminalPayload(finished));
-            }
-            future.complete(finished);
-            activeRuns.remove(id, this);
+            record(finished, true);
         }
 
         private void finishFailure(Throwable t) {
             boolean isCancel = cancelled.get();
             boolean isShutdown = shuttingDown.get() && !isCancel;
-            if (isShutdown) {
-                future.complete(snapshot());
-                activeRuns.remove(id, this);
-                return;
-            }
-            boolean transitioned = false;
             StoredAction finished;
             synchronized (lock) {
-                if (!terminal) {
+                if (terminal) {
+                    return;
+                }
+                if (isShutdown) {
+                    finished = current;
+                } else {
                     terminal = true;
                     if (isCancel) {
                         current =
@@ -740,22 +775,20 @@ public final class AsyncAction<I, O> {
                                         GENERIC_ERROR,
                                         options.clock().millis());
                     }
-                    options.store().save(current);
-                    transitioned = true;
+                    finished = current;
                 }
-                finished = current;
             }
-            if (transitioned) {
-                publishTerminal(id, terminalPayload(finished));
+            if (isShutdown) {
+                activeRuns.remove(id, this);
+                future.complete(finished);
+                return;
             }
-            future.complete(finished);
-            activeRuns.remove(id, this);
+            record(finished, true);
         }
 
         private StoredAction cancel() {
-            Thread toInterrupt;
-            boolean transitioned = false;
-            StoredAction finished;
+            Thread toInterrupt = null;
+            StoredAction finished = null;
             synchronized (lock) {
                 cancelled.set(true);
                 if (!terminal) {
@@ -773,21 +806,71 @@ public final class AsyncAction<I, O> {
                                     null,
                                     null,
                                     options.clock().millis());
-                    options.store().save(current);
-                    transitioned = true;
+                    toInterrupt = thread;
+                    finished = current;
+                    cancelUnsaved = true;
+                } else if (cancelUnsaved) {
+                    finished = current;
                 }
-                toInterrupt = thread;
-                finished = current;
+            }
+            if (finished == null) {
+                return options.store().find(id).orElseGet(this::snapshot);
             }
             if (toInterrupt != null) {
                 toInterrupt.interrupt();
             }
-            if (transitioned) {
-                publishTerminal(id, terminalPayload(finished));
+            record(finished, false);
+            synchronized (lock) {
+                cancelUnsaved = false;
             }
-            future.complete(finished);
-            activeRuns.remove(id, this);
             return finished;
+        }
+
+        private void record(StoredAction finished, boolean handlerReturned) {
+            boolean saved = false;
+            try {
+                options.store().save(finished);
+                saved = true;
+                publishLogged(finished);
+            } catch (Exception e) {
+                if (!handlerReturned) {
+                    throw e;
+                }
+                logTerminalFailure("record", finished, e);
+            } finally {
+                if (saved || handlerReturned) {
+                    activeRuns.remove(id, this);
+                }
+                future.complete(finished);
+            }
+        }
+
+        private void publishLogged(StoredAction finished) {
+            try {
+                publishTerminal(id, terminalPayload(finished));
+            } catch (Exception e) {
+                logTerminalFailure("publish", finished, e);
+            }
+        }
+
+        private void logTerminalFailure(String what, StoredAction finished, Exception e) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "AsyncAction "
+                            + finished.actionName()
+                            + " ("
+                            + id
+                            + ") could not "
+                            + what
+                            + " status "
+                            + finished.status()
+                            + ": "
+                            + e.getClass().getName());
+        }
+
+        private void exit() {
+            activeRuns.remove(id, this);
+            exited.complete(null);
         }
 
         private void interruptForShutdown() {

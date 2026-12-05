@@ -2,7 +2,7 @@
 
 Read [CONSTITUTION.md](CONSTITUTION.md) first.
 
-Design contract: [docs/PRINCIPLES.md](docs/PRINCIPLES.md). Size and speed guards: [benchmarks/guard/README.md](benchmarks/guard/README.md).
+Design contract: [docs/PRINCIPLES.md](docs/PRINCIPLES.md). Agent playbook: [docs/AI_PLAYBOOK.md](docs/AI_PLAYBOOK.md). Size and speed guards: [benchmarks/guard/README.md](benchmarks/guard/README.md).
 
 ## Setup
 
@@ -32,10 +32,12 @@ Conventional Commits: `type(scope): subject`.
 
 Before opening a PR:
 
-- [ ] `mvn -B verify` passes locally.
+- [ ] `python scripts/jolt-check.py` and `mvn -B verify` pass locally.
 - [ ] Behavior changes have tests.
 - [ ] No new runtime dependency in `jolt-core`.
 - [ ] Public API additions have an ADR in `docs/adr/`.
+- [ ] `llms*.txt` sheets stay within character budgets (`8000` / `12000` / `8000`) and match `jolt-core/src/main/resources/META-INF/llms*.txt` byte-for-byte.
+- [ ] Cross-OS & concurrency checks: files/loaders/DB closed before temp cleanup, `LF` line endings, and no `Thread.sleep` synchronization in tests.
 - [ ] No `System.out`, `printStackTrace`, narration comments or untracked `TODO`s in library code.
 - [ ] Commits are atomic and follow Conventional Commits.
 
