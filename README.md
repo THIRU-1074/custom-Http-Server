@@ -12,7 +12,7 @@ app.listen(8080);
 
 ## Install
 
-Jolt is published through [JitPack](https://jitpack.io) and prepared for Maven Central (finalizing in [#36](https://github.com/THIRU-1074/custom-Http-Server/issues/36)). Current release: `v0.5.1`.
+Jolt is published on [Maven Central](https://central.sonatype.com/artifact/io.github.thiru-1074/jolt-core) (`io.github.thiru-1074`, `0.6.0`) and [JitPack](https://jitpack.io). Current release: `v0.6.0`.
 
 Maven Central coordinates (`0.5.1`+):
 
@@ -21,12 +21,12 @@ Maven Central coordinates (`0.5.1`+):
   <dependency>
     <groupId>io.github.thiru-1074</groupId>
     <artifactId>jolt-core</artifactId>
-    <version>0.5.1</version>
+    <version>0.6.0</version>
   </dependency>
 </dependencies>
 ```
 
-JitPack coordinates (`v0.5.1`):
+JitPack coordinates (`v0.6.0`):
 
 ```xml
 <repositories>
@@ -40,7 +40,7 @@ JitPack coordinates (`v0.5.1`):
   <dependency>
     <groupId>com.github.THIRU-1074.custom-Http-Server</groupId>
     <artifactId>jolt-core</artifactId>
-    <version>v0.5.1</version>
+    <version>v0.6.0</version>
   </dependency>
 </dependencies>
 ```
@@ -96,10 +96,10 @@ flowchart LR
 
 Jolt aims to be cheap for an AI coding tool to use correctly.
 
-- [llms.txt](llms.txt): a core API cheat sheet (2054 tokens, limit 2100). Optional features live in [llms-extras.txt](llms-extras.txt) (1647 tokens, limit 3200).
+- [llms.txt](llms.txt) (<= 8,000 chars), [llms-extras.txt](llms-extras.txt) (<= 12,000 chars), and [llms-agent.txt](llms-agent.txt) (<= 8,000 chars): progressive-disclosure API sheets for AI tools. See [docs/AI_PLAYBOOK.md](docs/AI_PLAYBOOK.md).
 - `JoltTest.of(app)`: requests without a socket, so an agent can test what it wrote.
 - `jolt-mcp`: expose tagged routes as MCP tools. Checked with MCP Inspector 1.0.5 only.
-- Guards in CI: `LlmsTxtBudgetTest` and `token-guard.py`. `perf-guard.py` runs locally.
+- Self-sustaining verification: run `python scripts/jolt-check.py` (runs `jolt-lint.py`, `token-guard.py`, `jolt-core` zero-runtime-dep check, and `mvn -B verify`; `--full` adds `-P release` and the archetype smoke test). `perf-guard.py` runs locally.
 
 Token cost of the same todos API (auth, validation, one test), counted with tiktoken `cl100k_base` ([method and caveats](benchmarks/RESULTS.md)):
 
@@ -130,6 +130,7 @@ jolt-core/        zero-dependency core (in.jolt, in.jolt.internal is not API)
 jolt-auth/  jolt-mcp/  jolt-db/  jolt-dev/  jolt-archetype/
 jolt-starter/     standalone todos project
 examples/         todos-solid (SOLID reference)
+scripts/          jolt-lint.py, jolt-check.py
 benchmarks/       tokens, load, verify, guard, mcp, RESULTS.md
 docs/             KRA, ARCHITECTURE, SOLID, PRINCIPLES, RELEASING, adr/
 ```
@@ -155,8 +156,8 @@ Process so far: test-first features, atomic commits, ADRs 0001-0011 (two files s
 
 ## Roadmap
 
-- **Maven Central** ([#36](https://github.com/THIRU-1074/custom-Http-Server/issues/36), open): needs the owner's namespace verification, Central account and GPG key. Steps are in [docs/RELEASING.md](docs/RELEASING.md); the signing and deploy path has not been run.
-- 29 of the 30 planned feature issues (#7-#36) are implemented and closed; #36 is the remaining one.
+- **v0.5.1 (released)**: Maven Central publication under `io.github.thiru-1074` ([#36](https://github.com/THIRU-1074/custom-Http-Server/issues/36), closed) completes all 30 planned v0.1-v0.5 issues (#7-#36).
+- **v0.6.0 (released)** ([#120](https://github.com/THIRU-1074/custom-Http-Server/issues/120)): capability scopes, progressive-disclosure `llms-agent.txt`, cross-platform verification tooling, and next-wave framework refinements.
 
 ## Limitations
 
@@ -165,4 +166,3 @@ Process so far: test-first features, atomic commits, ADRs 0001-0011 (two files s
 - TLS with client certificates is untested.
 - `JoltTest` captures streams and SSE in memory but cannot upgrade to WebSocket; use a real socket for that.
 - Sessions are signed, not encrypted.
-- Published only through JitPack.
