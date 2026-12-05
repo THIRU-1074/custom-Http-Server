@@ -32,6 +32,11 @@ Agentic server development, debugging, maintenance and governance (roadmap #120,
 - #122 Clock, tasks and faults (ADR 0042): `DevClock` in `jolt-core` is a thread-safe shifted `Clock` (`advance`, `set`, `reset`). `App.taskNames()` and `App.runTask(name)` run scheduled tasks on demand under the same single-flight guard and metrics as scheduled runs. Opt-in `/_jolt/dev/clock` (on `Dev.clock()`), `/_jolt/dev/tasks[/:name/run]` and `/_jolt/dev/faults`. Faults inject latency or a status for N uses on an exact or prefix path, with at most 32 active and atomic use counting.
 - #123 Trace-to-test (ADR 0043): `HotSwapOptions.capture(n)` keeps a bounded, redacted ring of dev exchanges. `GET /_jolt/dev/traces/:id/test` emits a JUnit 5 `JoltTest` method that replays the request and asserts the status and stable JSON fields. The capture never stores tokens, cookies, API keys, confirm tokens or password-like JSON values. Generated code is compiled and run in the test suite.
 
+## Field feedback from apps built on 0.5.1
+- `Logger.requests()` logs the status the client actually received for mapped domain exceptions. It used to log 500 for a mapped 4xx, unless the exception extended `HttpException`. `Logger.json()` already did this.
+- `RefreshTokens` logs a one-time `WARNING` when it falls back to the default in-memory `RefreshStore`, because every restart signs all users out. Pass a durable store with `.store(...)` in production.
+- Docs: `streamTimeouts(idle, Duration.ZERO)` removes only the total-age cap, and silent streams still close after `idle`. Behind a proxy, keep-alives must come more often than both idle timeouts. `Static.spaFallback` does not answer `fetch` or curl requests that send `Accept: */*`.
+
 ## Release controls
 - `CONSTITUTION.md` rule 12 makes publishing gated and human-approved. `scripts/release-guard.py` runs inside `mvn -P release deploy` before any upload and refuses unless the version is a plain release that every module agrees on, `HEAD` is the annotated tag on `origin/main` with green CI, the release notes exist, and the version is not already on Central. `maven-enforcer-plugin` rejects SNAPSHOT versions, `autoPublish` stays `false`, and a release checklist issue template tracks each release.
 

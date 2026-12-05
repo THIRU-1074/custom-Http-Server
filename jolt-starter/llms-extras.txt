@@ -8,7 +8,7 @@ JSON binds Instant, LocalDate/Time/DateTime, Offset/ZonedDateTime, Duration(ISO)
 req.parts() reads multipart/form-data in memory: Part name/filename(sanitised,null for fields)/contentType/bytes/text; maxParts(10), maxPartBytes(1MB), maxBodyBytes->413, bad->400, other->415.
 config.trustProxy("10.0.0.0/8","::1")(default none): peers apply X-Forwarded-For(rightmost untrusted),-Proto,-Host to remoteAddress/scheme/host; RateLimit.perIp keys client.
 config.tls(keystorePath,password)|tls(SSLContext) serves HTTPS(TLS1.2+,AEAD; req.scheme()="https" for SecurityHeaders.hsts); HTTP default.
-res.sse()(event(name,data),comment,retry; text/event-stream) & res.stream()(write(String|byte[]),close; chunked) run on conn thread, end on return; gone->IOException, throw truncates; HEAD discards, HTTP/1.0 close-delimited; config.streamTimeouts(idle 60s,max 1h;0=none).
+res.sse()(event(name,data),comment,retry; text/event-stream) & res.stream()(write(String|byte[]),close; chunked) run on conn thread, end on return; gone->IOException, throw truncates; HEAD discards, HTTP/1.0 close-delimited; config.streamTimeouts(idle 60s,max 1h;max 0=no age cap, idle still applies; keep-alive under proxy idle).
 app.ws(p,handler).origins(origins) serves RFC6455 WS on conn thread; WebSocketHandler onOpen/onText/onBinary/onClose|.text((s,m)->..); session send(String|byte[]),ping(),close(code,reason); mw pre-upgrade; Origin==Host unless listed; wsLimits(64KB frame,1MB msg)->1009; idle ping@idle, drop@2x, max cap.
 SSE ids: s.event(id,name,data) sets id:(CR/LF/NUL->IllegalArgumentException); req.lastEventId() reads Last-Event-ID.
 Hub<T> hub=Hub.create([queue=64,maxSubscribers=10000,replay=0[,replayTtl=5m]]): hub.sse(topic,req,res[,eventName,initialEvent])(id,SseEvent|String|JSON,replay,15s keep-alive), hub.ws(req->topic), hub.subscribe(topic,lastId,(id,m)->..), publish(topic,m)/publishWithId(topic,m)->Published(id,delivered), close(topic), closeAll(), replay TTL evicts idle topics, hub.metrics(app.metrics(),"x").
@@ -16,7 +16,7 @@ Hub<T> hub=Hub.create([queue=64,maxSubscribers=10000,replay=0[,replayTtl=5m]]): 
 ## Response
 app.views(Path.of("views"),"layout") res.render("page",Map.of("u",user)); page.html: {{x}} escaped, {{{x}}} raw, a.b, {{#each xs}}{{.}}{{/each}}, {{#if x}}, {{> part}}; layout {{{content}}}; root-confined, mtime-cached
 app.codec(new CsvCodec()) res.send(obj); BodyCodec{mediaType,read,write}: req.body(T) by Content-Type, res.send by Accept (JSON default); 415 unknown type once codec exists, 406 no match
-app.use(Static.serve("/",dir).spaFallback("index.html")); MIME map, index.html (dir 301 to /), single Range+If-Range (206/416), 304; SPA fallback for Accept text/html,no dot
+app.use(Static.serve("/",dir).spaFallback("index.html")); MIME map, index.html (dir 301 to /), single Range+If-Range (206/416), 304; SPA fallback for Accept text/html,no dot (fetch/curl Accept */* get 404)
 app.use(Static.classpath("/","/static")) app.viewsClasspath("/views","layout"); jar or target/classes, context loader (or ClassLoader); jar ETag from size+CRC; templates read once
 res.json(x).etag() res.cache(Duration.ofMinutes(5)) res.noStore(); weak ETag + 304 on If-None-Match; max-age; no-store. sendFile/Static do 304 (ETag, Last-Modified) automatically
 TtlCache.create(max,ttl[,clock]).get(k,k->load); LRU; 1 load/key at once, throws uncached; invalidate(k) clear() metrics(app.metrics(),"x")

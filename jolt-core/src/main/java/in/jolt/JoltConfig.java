@@ -590,8 +590,9 @@ public record JoltConfig(
     /**
      * Limits for streamed responses and WebSocket connections. A stream with no write for {@code
      * idle} is closed; a WebSocket is pinged after {@code idle} without a frame and dropped after
-     * twice that. A connection older than {@code max} is closed; zero means no cap. Defaults: 60
-     * seconds and one hour.
+     * twice that. A connection older than {@code max} is closed; {@code Duration.ZERO} removes that
+     * age cap only, silent streams still close after {@code idle}. Defaults: 60 seconds and one
+     * hour. Behind a proxy with its own idle timeout, send keep-alives more often than both.
      *
      * @throws NullPointerException if an argument is null
      * @throws IllegalArgumentException if {@code idle} is not positive or {@code max} is negative
