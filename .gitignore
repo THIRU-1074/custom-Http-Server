@@ -13,3 +13,4 @@ target/
 benchmarks/guard/last-run.json
 .jolt-dev.json
 __pycache__/
+build/site/

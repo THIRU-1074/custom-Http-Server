@@ -1,0 +1,130 @@
+site_name: Jolt
+site_description: A small, secure, zero-dependency Java HTTP framework built for humans and AI agents.
+site_url: https://thiru-1074.github.io/custom-Http-Server/
+repo_url: https://github.com/THIRU-1074/custom-Http-Server
+repo_name: THIRU-1074/custom-Http-Server
+edit_uri: edit/main/site/
+docs_dir: site
+site_dir: build/site
+copyright: Jolt is open source. Licensed under the terms in the repository LICENSE.
+
+theme:
+  name: material
+  language: en
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: amber
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: amber
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - content.action.edit
+    - toc.follow
+
+extra_css:
+  - assets/extra.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.keys
+
+extra:
+  version_label: "0.6.0"
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/THIRU-1074/custom-Http-Server
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - getting-started/index.md
+      - Installation: getting-started/installation.md
+      - Quickstart: getting-started/quickstart.md
+      - Your first API: getting-started/tutorial.md
+      - Project layout: getting-started/project-layout.md
+  - Guides:
+      - guides/index.md
+      - Core HTTP:
+          - Routing: guides/routing.md
+          - Requests and responses: guides/requests-responses.md
+          - Middleware: guides/middleware.md
+          - Validation and errors: guides/errors.md
+          - Static files and SPAs: guides/static-files.md
+          - Streaming, SSE and WebSockets: guides/streaming.md
+      - Security:
+          - Security defaults: guides/security.md
+          - Authentication: guides/auth.md
+          - TLS and proxies: guides/tls-proxies.md
+      - Application structure:
+          - Features and capabilities: guides/features.md
+          - Contracts and OpenAPI: guides/contracts.md
+          - Lifecycle and scheduled tasks: guides/lifecycle.md
+      - Agentic primitives:
+          - Async actions: guides/async-actions.md
+          - Plan and apply: guides/plan-apply.md
+          - MCP tools: guides/mcp.md
+      - Data:
+          - Database (jolt-db): guides/database.md
+          - Migrations: guides/migrations.md
+      - Operations:
+          - Observability: guides/observability.md
+          - Deployment: guides/deployment.md
+      - Development:
+          - Testing with JoltTest: guides/testing.md
+          - Hot swap and the dev plane: guides/dev-plane.md
+  - Reference:
+      - reference/index.md
+      - Configuration: reference/configuration.md
+      - Built-in endpoints: reference/endpoints.md
+      - Error format: reference/errors.md
+      - Modules: reference/modules.md
+  - AI agents: ai-agents.md
+  - Project:
+      - Release notes: project/releases.md
+      - Architecture decisions: project/adrs.md
+      - Contributing: project/contributing.md
