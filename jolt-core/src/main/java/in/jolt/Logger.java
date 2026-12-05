@@ -28,8 +28,13 @@ public final class Logger {
                 next.run();
                 status = res.statusCode();
             } catch (HttpException e) {
-                status = e.status();
+                Reply<?> mapped = safelyMapError(req, e);
+                status = mapped != null ? mapped.status() : e.status();
                 throw e;
+            } catch (Throwable t) {
+                Reply<?> mapped = safelyMapError(req, t);
+                status = mapped != null ? mapped.status() : 500;
+                throw t;
             } finally {
                 long ms = (System.nanoTime() - start) / 1_000_000;
                 String id = req.id();
