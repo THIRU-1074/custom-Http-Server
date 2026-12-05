@@ -29,6 +29,8 @@ gpg --keyserver keys.openpgp.org --send-keys <KEYID>
 
 Central verifies the public key against those keyservers. Back up the private key and its revocation certificate offline.
 
+The current release-signing key is `DB67D25399A7ECFDB6A84E333B9EE8869A883BBF` (`3B9EE8869A883BBF`, created 2026-12-05, expires 2029-12-04). The original `99DF2114` key from 0.5.x is retired because its passphrase was lost. Select the signing key explicitly with `-Dgpg.keyname=3B9EE8869A883BBF`, and keep the passphrase in a password manager.
+
 ### Windows (`gpg-agent` and loopback pinentry)
 
 The `release` profile passes `--pinentry-mode loopback` to `gpg` and reads `GPG_PASSPHRASE` from the environment. On Windows (Gpg4win):
@@ -77,7 +79,7 @@ Run `python scripts/release-guard.py` by hand before deploying; it prints every 
 1. Open a **Release checklist** issue for the version and work through it.
 2. Set the release version in all poms (drop any `-SNAPSHOT`), update `jolt-archetype` default `joltVersion` and `llms-extras.txt`, write `docs/RELEASE-X.Y.Z.md`, and merge the release PR once CI is green.
 3. On the merged `main` commit: `git tag -a vX.Y.Z -m "Jolt X.Y.Z"` and `git push origin vX.Y.Z`.
-4. Run `python scripts/release-guard.py`, export `GPG_PASSPHRASE`, then run `mvn -B -P release clean deploy`. The guard runs again inside Maven before upload.
+4. Run `python scripts/release-guard.py`, export `GPG_PASSPHRASE`, then run `mvn -B -P release clean deploy -Dgpg.keyname=3B9EE8869A883BBF`. The guard runs again inside Maven before upload.
    - `examples/todos-solid` lives in the `examples` profile (`activeByDefault=true`). Passing `-P release` automatically deactivates default-active profiles, so `examples/todos-solid` is excluded from the release reactor while `jolt-core`, `jolt-auth`, `jolt-mcp`, `jolt-db`, `jolt-dev`, and `jolt-archetype` are built, signed, and staged.
 5. `autoPublish` is `false`. Open https://central.sonatype.com/publishing/deployments, confirm validation passes, then click Publish. Create the GitHub release from the tag with the release notes and close the checklist issue.
 
