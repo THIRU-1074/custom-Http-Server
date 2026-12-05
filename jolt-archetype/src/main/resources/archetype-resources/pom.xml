@@ -21,6 +21,11 @@
       <version>${jolt.version}</version>
     </dependency>
     <dependency>
+      <groupId>io.github.thiru-1074</groupId>
+      <artifactId>jolt-dev</artifactId>
+      <version>${jolt.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
       <version>5.10.2</version>
