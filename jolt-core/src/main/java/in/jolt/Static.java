@@ -61,7 +61,8 @@ public final class Static implements Middleware {
     /**
      * Opt-in single-page-app fallback: a browser navigation (GET or HEAD accepting {@code
      * text/html}, last path segment without a dot) that no file or route answers gets {@code
-     * index}, a file under the root. Other misses stay 404.
+     * index}, a file under the root. Other misses stay 404, including {@code fetch} or curl
+     * requests that send the default {@code Accept: *}{@code /*}.
      */
     public Static spaFallback(String index) {
         return new Static(prefix, root, index);

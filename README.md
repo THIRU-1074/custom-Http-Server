@@ -2,6 +2,8 @@
 
 **An Express-style HTTP framework for Java, built from raw sockets.**
 
+Documentation: **https://thiru-1074.github.io/custom-Http-Server/**
+
 Write a Java web server the way you write one in Express.js: no annotations, no beans, no container to learn first. `jolt-core` has no runtime dependencies and needs JDK 21.
 
 ```java
@@ -12,7 +14,21 @@ app.listen(8080);
 
 ## Install
 
-Jolt is published through [JitPack](https://jitpack.io) (not yet on Maven Central, see [Roadmap](#roadmap)). Current release: `v0.4.2`.
+Jolt is published on [Maven Central](https://central.sonatype.com/artifact/io.github.thiru-1074/jolt-core) (`io.github.thiru-1074`, `0.6.0`) and [JitPack](https://jitpack.io). Current release: `v0.6.0`.
+
+Maven Central coordinates (`0.5.1`+):
+
+```xml
+<dependencies>
+  <dependency>
+    <groupId>io.github.thiru-1074</groupId>
+    <artifactId>jolt-core</artifactId>
+    <version>0.6.0</version>
+  </dependency>
+</dependencies>
+```
+
+JitPack coordinates (`v0.6.0`):
 
 ```xml
 <repositories>
@@ -26,7 +42,7 @@ Jolt is published through [JitPack](https://jitpack.io) (not yet on Maven Centra
   <dependency>
     <groupId>com.github.THIRU-1074.custom-Http-Server</groupId>
     <artifactId>jolt-core</artifactId>
-    <version>v0.4.2</version>
+    <version>v0.6.0</version>
   </dependency>
 </dependencies>
 ```
@@ -51,7 +67,7 @@ So I asked: **what would a Java framework look like if it felt like Express?** T
 
 ## What it does
 
-Full API sheets: [llms.txt](llms.txt) (core) and [llms-extras.txt](llms-extras.txt) (optional features). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Full API sheets: [llms.txt](llms.txt) (core), [llms-extras.txt](llms-extras.txt) (optional features) and [llms-agent.txt](llms-agent.txt) (agent-facing features). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | Area | Features |
 |---|---|
@@ -82,10 +98,10 @@ flowchart LR
 
 Jolt aims to be cheap for an AI coding tool to use correctly.
 
-- [llms.txt](llms.txt): a core API cheat sheet (2054 tokens, limit 2100). Optional features live in [llms-extras.txt](llms-extras.txt) (1647 tokens, limit 3200).
+- [llms.txt](llms.txt) (<= 8,000 chars), [llms-extras.txt](llms-extras.txt) (<= 12,000 chars), and [llms-agent.txt](llms-agent.txt) (<= 8,000 chars): progressive-disclosure API sheets for AI tools. See [docs/AI_PLAYBOOK.md](docs/AI_PLAYBOOK.md).
 - `JoltTest.of(app)`: requests without a socket, so an agent can test what it wrote.
 - `jolt-mcp`: expose tagged routes as MCP tools. Checked with MCP Inspector 1.0.5 only.
-- Guards in CI: `LlmsTxtBudgetTest` and `token-guard.py`. `perf-guard.py` runs locally.
+- Self-sustaining verification: run `python scripts/jolt-check.py` (runs `jolt-lint.py`, `token-guard.py`, `jolt-core` zero-runtime-dep check, and `mvn -B verify`; `--full` adds `-P release`, the archetype smoke test and the starter build). `perf-guard.py` runs locally.
 
 Token cost of the same todos API (auth, validation, one test), counted with tiktoken `cl100k_base` ([method and caveats](benchmarks/RESULTS.md)):
 
@@ -116,8 +132,10 @@ jolt-core/        zero-dependency core (in.jolt, in.jolt.internal is not API)
 jolt-auth/  jolt-mcp/  jolt-db/  jolt-dev/  jolt-archetype/
 jolt-starter/     standalone todos project
 examples/         todos-solid (SOLID reference)
+scripts/          jolt-lint.py, jolt-check.py, release-guard.py
 benchmarks/       tokens, load, verify, guard, mcp, RESULTS.md
-docs/             KRA, ARCHITECTURE, SOLID, PRINCIPLES, RELEASING, adr/
+docs/             KRA, ARCHITECTURE, SOLID, PRINCIPLES, AI_PLAYBOOK, RELEASING, adr/
+site/             documentation site (MkDocs, published to GitHub Pages)
 ```
 
 ## Run the examples
@@ -135,14 +153,18 @@ The server binds to loopback by default (`JoltConfig.defaults()`). See [docs/exa
 
 ## Contributing
 
-Read [CONSTITUTION.md](CONSTITUTION.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Activate the hooks with `git config core.hooksPath .githooks`. Every behavior change needs a test, public API growth needs an ADR in `docs/adr/`, and the size and speed guards are described in [benchmarks/guard/README.md](benchmarks/guard/README.md). AI tools follow [AGENTS.md](AGENTS.md).
+Contributions are welcome, including AI-assisted ones. Start with an issue labelled [`good first issue`](https://github.com/THIRU-1074/custom-Http-Server/labels/good%20first%20issue), then follow [CONTRIBUTING.md](CONTRIBUTING.md): setup, the one check command (`python scripts/jolt-check.py`), commit rules and the PR flow.
 
-Process so far: test-first features, atomic commits, ADRs 0001-0011 (two files share the number 0002) and a code review per branch with findings fixed before merging.
+- [CONSTITUTION.md](CONSTITUTION.md): the non-negotiable rules and how each is checked.
+- [AGENTS.md](AGENTS.md): rules for AI coding agents.
+- [SECURITY.md](SECURITY.md): report vulnerabilities privately.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Roadmap
 
-- **Maven Central** ([#36](https://github.com/THIRU-1074/custom-Http-Server/issues/36), open): needs the owner's namespace verification, Central account and GPG key. Steps are in [docs/RELEASING.md](docs/RELEASING.md); the signing and deploy path has not been run.
-- 29 of the 30 planned feature issues (#7-#36) are implemented and closed; #36 is the remaining one.
+- **v0.5.1 (released)**: Maven Central publication under `io.github.thiru-1074` ([#36](https://github.com/THIRU-1074/custom-Http-Server/issues/36), closed) completes all 30 planned v0.1-v0.5 issues (#7-#36).
+- **v0.6.0 (released)** ([#120](https://github.com/THIRU-1074/custom-Http-Server/issues/120)): capability scopes, progressive-disclosure `llms-agent.txt`, cross-platform verification tooling, and next-wave framework refinements.
+- **Next**: HTTP/2 ([#138](https://github.com/THIRU-1074/custom-Http-Server/issues/138)) and the other [open issues](https://github.com/THIRU-1074/custom-Http-Server/issues). Pick one up; see [Contributing](#contributing).
 
 ## Limitations
 
@@ -151,4 +173,3 @@ Process so far: test-first features, atomic commits, ADRs 0001-0011 (two files s
 - TLS with client certificates is untested.
 - `JoltTest` captures streams and SSE in memory but cannot upgrade to WebSocket; use a real socket for that.
 - Sessions are signed, not encrypted.
-- Published only through JitPack.

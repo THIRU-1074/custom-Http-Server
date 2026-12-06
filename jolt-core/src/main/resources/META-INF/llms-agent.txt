@@ -1,0 +1,50 @@
+# Jolt Agentic & Modular Architecture
+
+Agent-facing capabilities, vertical slices, contracts, async/plan-apply workflows, hot-swap dev loop, and MCP. Core HTTP: `llms.txt`. Protocol/cache/db extras: `llms-extras.txt`. Operational guide: `docs/AI_PLAYBOOK.md`.
+
+## Capability Scopes & Sealed Outcomes
+- `Capability<C> c = Capability.of(name[, guard], req -> ..)` (`.refine(subName, extraGuard)` chains parent guard then sub-guard).
+- `app.scoped([prefix,] c, r -> ...)` passes `ScopedRouter<C>` (`get`, `post`, `put`, `patch`, `delete`, `scoped`, `tool`, `returns`, `previewable`); runs enclosing + capability guards, extracts `C` (null -> `IllegalStateException`), and passes `(cap, params[, body])` to handlers.
+- `OutcomeMap<T> m = OutcomeMap.of(Sealed.class).on(Sub.class, status).onNoContent(Empty.class).build()`: verifies every permitted leaf subtype at build time (`IllegalStateException` if unmapped; `1xx`/`204`/`304` rejected by `on`, `204` via `onNoContent`); pass to `Router` or `ScopedRouter`; `problemJson` formats `4xx`/`5xx`.
+- `app.routeSpecs()` returns `List<RouteSpec>` (`method`, `path`, `tool`, `capability`, `inputType`, `outcomes`, `outputType`, `feature`, `previewable`).
+
+## Feature Slices & Namespaced Migrations
+- `Feature` (`name()`, `basePath()`, `migrationsPath()`, `register(FeatureContext)`): `name` matches `[a-z][a-z0-9_-]{0,63}`; `basePath` starts with `/`.
+- `app.feature(Feature...)` rejects duplicate names, overlapping `basePath` prefixes, route collisions, and cross-feature `onError(T)` ownership; `app.features()` returns `List<FeatureInfo>`.
+- `FeatureContext`: isolated `routes()` sub-router, staged `onError(...)`, and auto-namespaced `health(name, fn[, timeout])` (`<feature>.<name>`), `counter`/`gauge` (`<feature>_<metric>`), `every`/`after` (`<feature>.<task>`), plus `onStart`/`onDraining`/`onStop`/`lifecycle`.
+- `Migrations.runNamespace(db, ns, Path[, timeout])` and `Migrations.runClasspathNamespace(db, ns, folder[, timeout])` (`jolt-db`) apply per-namespace (`[a-z][a-z0-9_-]{0,63}`) SQL migrations in `jolt_feature_schema_history(namespace, version)`.
+
+## Contracts Emitter & Agent Discovery
+- `router.returns(Class<?>)` / `scopedRouter.returns(Class<?>)` attaches `outputType` to the last registered route (`IllegalStateException` if none).
+- `Contracts.typescript(app)`, `Contracts.llmsTxt(app[, title])`, and `Contracts.openApi(app[, title])` (emits `x-jolt-feature`, `x-jolt-previewable`), and `Contracts.verify(app, tsOut, llmsOut[, title])` & `Contracts.verifyOpenApi(app, path[, title])` for CI/test drift checks.
+- `app.exposeAgentMap([title])` serves `GET /.well-known/llms.txt` (opt-in, idempotent), rendering `[feature:<name>]` and `[previewable]` tags alongside `RouteSpec` schemas.
+- `app.openApi()` emits `requestBody`, `responses` from `OutcomeMap`/`outputType`, and `x-jolt-capability`.
+
+## AsyncAction & PlanApply
+- `app.action(path[, In.class][, AsyncActionOptions], fn).tool(...)` registers `POST` (`202` / `?wait` / SSE, `Idempotency-Key`), `GET /:id` (`?wait`), `GET /:id/events` (`Last-Event-ID`), and `DELETE /:id`.
+- `ActionContext` exposes `id()`, `owner()`, `isCancelled()`, `progress(stage, percent)`, and checkpointed `step(name, type, work)`; supports `resume(id)`, `resumePending()`, `ActionStore.inMemory()`, and `DbActionStore.open(db)`.
+- `PlanApply.hmacSha256(secret32+)` (`.ttl`, `.maxTokens`, `.requireConfirmation`, `.scope`, `.clock`) pairs with `.previewable()` on routes/MCP tools:
+  - `Prefer: dry-run` returns `200 {dryRun, previewStatus, preview, effects, confirmToken, expiresAt}`.
+  - `X-Confirm-Token` verifies signature, query/body hash, scope, expiry (`422` mismatch, `409` expired/replayed, `428` missing when `.requireConfirmation()` is set).
+  - `PlanApply.of(req)` (`PlanContext`: `isDryRun()`, `effect(kind, detail)`, `effects()`); `db.inDryRunTransaction([TxMode,] tx)` rolls back preview SQL in `jolt-db`.
+
+## Observability (`FlightRecorder`)
+- `FlightRecorder.bounded(n)` (or `.create()`) + `app.use(recorder.middleware())` captures `RequestTrace(requestId, timestamp, method, path, matchedRoute, feature, capability, status, durationMs, outcome, errorType, errorMessage)` in bounded ring buffer.
+- Queries: `recent(n)`, `failures()`, `serverErrors(n)`, `byRequestId(id)`, `filter(pred, n)`; 5xx messages redacted unless `.includeErrorMessages(true)`.
+
+## Hot-Swap Dev Control Plane (`jolt-dev`)
+- `Dev.hotSwap(HotSwapOptions.of(factoryClass, srcDir)[.port(0)][.resourceDir(p)][.enableMcp()][.traceCapacity(n)][.emitContracts(ts, llms)][.debounce(150ms)][.classpath(cp)])` returns `HotSwapServer` (`AutoCloseable`) on loopback `127.0.0.1`.
+- `HotSwapTarget.of(app, closeable)` + `app.startLifecycle()` run `onStart`/`onStop` across swaps; incremental `.java` compile with full-compile fallback.
+- Exposes `GET /_jolt/dev/status`, `GET /_jolt/dev/traces` (`?status=4xx|5xx|code&feature=&path=&requestId=&limit=`), `HotSwapStatus.recentFailures()`, opt-in loopback `POST /_jolt/dev/mcp`, and `POST /_jolt/dev/reload`.
+- Opt-in dev plane (all loopback): `.stateDatabase(sqliteUrl)` -> `/_jolt/dev/state` (`POST snapshot?name=`, `GET diff?since=` per-table added/removed/updated + samples, `POST restore?name=`) via `DbSnapshots.open(url, dir)` (`jolt-db`); `.enableClock()` -> `GET/POST /_jolt/dev/clock` (`{advance:"PT15M"}`/`{set:instant}`/`{reset:true}`) on `Dev.clock()`; `.enableTasks()` -> `GET /_jolt/dev/tasks`, `POST /_jolt/dev/tasks/:name/run`; `.enableFaults()` -> `POST/GET/DELETE /_jolt/dev/faults` (`{method?, path|/prefix/*, status?, latencyMs?, count?}`); `.capture(n)` -> `GET /_jolt/dev/traces/:id/test` emits a redacted JUnit 5 `JoltTest` method.
+- Core: `DevClock.system()|of(clock)` (`advance`, `set`, `reset`) is a `Clock`; wire `Dev.clock()` in dev factories. `app.taskNames()`, `app.runTask(name)` run `every`/`after` tasks now.
+
+## JwtAuth Capabilities (`jolt-auth`) & `jolt-mcp`
+- `JwtAuth`: `jwt.capability()`, `jwt.roleCapability(roles...)`, and `jwt.allRolesCapability(roles...)` yield `Capability<Principal>` where `Principal(subject, claims, roles)` provides `hasRole(r)`.
+- `jolt-mcp`: tag routes with `.tool("...")`, then `Mcp.expose(app, "/mcp", McpOptions.defaults().exposeResources().allowOrigins(...).auth(...).name(...))` for Streamable HTTP JSON-RPC (`initialize`, `tools/list` emitting JSON Schema for `body` (`inputType`), `outputSchema`, tool `annotations`, `[feature:...]`/`[auth:...]` tags, and `structuredContent` on JSON object `tools/call` results; `resources/list` & `resources/read` for `jolt://llms.txt`, `jolt://openapi.json`, `jolt://routes`).
+- Forwards `Authorization`/`Cookie`, exposes `dryRun`/`confirmToken` on `.previewable()` routes, and formats tool errors through `app.mapError`/`problemJson` (`HTTP <status>: <body>` with `isError: true`).
+
+## `JoltTest` DX, RouteAudit & Failure Diagnostics
+- `JoltTest.Call`: `.bearer(token)`, `.idempotencyKey(key)`, `.dryRun()`, and `.confirmToken(token)` set standard auth, idempotency, and plan/apply headers.
+- `RouteAudit.of(app).requireCapabilityOnMutations([allow...]).requireTypedContracts([allow...]).requireFeatureOwnership([allow...]).requireProblemJson().assertClean()`.
+- `JoltTest.Result`: `.problemError(field[, frag])` asserts `errors.<field>` in JSON error bodies; `.status(int)` and invalid-JSON lookups include `requestId` (when `X-Request-Id` is present) and a bounded `<=512`-char sanitized `body` excerpt (`<binary N bytes>` for binary payloads).

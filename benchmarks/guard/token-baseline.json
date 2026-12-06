@@ -5,5 +5,20 @@
   "jolt_app_files": {
     "src/main/java/todo/TodoApp.java": 510,
     "pom.xml": 187
+  },
+  "jolt_app_nonws_chars": 2057,
+  "jolt_app_nonws_files": {
+    "src/main/java/todo/TodoApp.java": 1514,
+    "pom.xml": 543
+  },
+  "llms_limits_chars": {
+    "llms.txt": 8000,
+    "llms-extras.txt": 12000,
+    "llms-agent.txt": 8000
+  },
+  "llms_sheets_chars": {
+    "llms.txt": 7879,
+    "llms-extras.txt": 8991,
+    "llms-agent.txt": 4877
   }
 }

@@ -1,6 +1,7 @@
 # Jolt
 
-Zero-dependency Java 21 HTTP micro-framework. Express-style routing, virtual threads, built-in JSON. Group in.jolt. Modules: jolt-core, jolt-auth (JWT/Basic), jolt-mcp (MCP bridge).
+Zero-dependency Java 21 HTTP micro-framework. Express-style routing, virtual threads, built-in JSON. Group io.github.thiru-1074. Modules: jolt-core, jolt-auth (JWT/Basic), jolt-mcp (MCP bridge).
+Companion sheets: llms-extras.txt (protocol, cache, lifecycle, security, db) | llms-agent.txt (capabilities, slices, contracts, async, plan/apply, hot-swap, MCP).
 
 ## Start
     App app = Jolt.create();              // or Jolt.create(JoltConfig.defaults().maxBodyBytes(1<<20))
@@ -16,8 +17,9 @@ Static beats :param beats *. Wrong method on a known path gives 405 + Allow. HEA
 
 ## Request
     req.method() req.path() req.header("X") (case-insensitive) req.headers()
-    req.query("page")  req.query() (Map)  req.cookie("sid")
+    req.query("page")  req.query() (Map)  req.rawQuery()  req.cookie("sid")
     req.text()  req.body() (byte[])
+    req.form().get("name")                // urlencoded body; {} for other types, 400 if malformed
     req.body(Todo.class)                  // JSON into a record; 400 on bad input
     req.attr("user")  req.attr("user", v) // per-request values set by middleware
 
@@ -25,6 +27,7 @@ Static beats :param beats *. Wrong method on a known path gives 405 + Allow. HEA
     res.status(201).json(obj)             // records, Map, List, String, numbers, enums
     res.text("x") res.html("x") res.send(bytes) res.sendFile(Path.of("a.png"))
     res.header("X-A","1")  res.cookie("sid","v")  // cookie default: Path=/; HttpOnly; SameSite=Lax
+    res.redirect("/login")  res.redirect(301, url)   // 301/302/303/307/308; CR/LF rejected
 
 ## Errors
     throw new HttpException(404, "Todo 7 not found");   // plain-text body, that status
@@ -34,11 +37,30 @@ Unhandled exceptions give a 500 with no details. Unknown route: `No route GET /u
     app.use((req, res, next) -> { /* before */ next.run(); /* after */ });   // all requests
     app.use("/api", authMw);              // prefix-scoped, runs in registration order
 Respond without next.run() to stop the chain.
+    app.use(Logger.requests());           // opt-in: "GET /path 200 3ms", no query/headers/bodies
+    app.use(RateLimit.perIp(100, Duration.ofMinutes(1)));   // 429 + Retry-After, LRU-bounded, IPv6 by /64; req.remoteAddress()
+    app.use(RateLimit.perKey(100, Duration.ofMinutes(1), req -> req.header("X-Api-Key")));   // own key, e.g. behind a proxy
 
 ## Routers
     Router api = new Router();
     api.get("/users", (req, res) -> res.json(users));
     app.use("/api", api);                 // GET /api/users; longest prefix wins
+
+## Modules and typed routes (keep services free of HTTP)
+    app.module("/todos", new TodoModule(service));    // RouteModule: void register(Router r)
+    r.get("/:id", p -> service.get(id(p)));           // p is Params: param(), query()
+    r.post("/", NewTodo.class, (p, in) -> Reply.created(service.add(in.title())));
+    r.delete("/:id", p -> service.remove(id(p)));     // put/patch like post; delete gives 204
+    r.post("/:id/archive", p -> service.archive(id(p))); // bodiless post/put/patch: p -> result
+Result is JSON 200; null gives 204; Reply.status(code, obj) picks the status; bad body 400; handlers may throw.
+    app.onError(TodoNotFound.class, e -> Reply.status(404, Map.of("error", e.getMessage())));
+Or (e, req) -> .. to read the request. Closest class or interface wins (ties: first registered); HttpException keeps its status unless mapped for HttpException; unmapped stays a generic 500, mapped non-HTTP errors are logged. No DI: wire by hand in main(). See docs/SOLID.md.
+
+## Routing extras
+    JoltConfig.defaults().problemJson(true)   // opt-in: errors as application/problem+json (type about:blank, title, status, detail, errors); mapped Map/record bodies merge in; requestId added with RequestId
+    app.post("/x", In.class, Validate.with((in, r) -> r.notBlank("title", in.title()).range("n", in.n(), 1, 9), (p, in) -> ..))   // 422 {"errors":{field:msg}}; Rules: notBlank range size matches(Pattern) oneOf error; v1.and(v2); inside any handler: Validate.check(r -> ..)
+    req.param("id", Long.class)  req.query("page", int.class, 1)   // also on Params; Long Integer Boolean Double UUID enum Instant LocalDate; bad value 400 naming it
+    app.get("/x", auth, validate, handler)   // route middleware (1-2 + handler, mw.then(mw2) for more); typed: r.post("/", auth, In.class, (p, in) -> ..)
 
 ## Auth (jolt-auth)
     JwtAuth jwt = JwtAuth.hs256(System.getenv("JWT_SECRET"));   // no default secret
@@ -46,11 +68,19 @@ Respond without next.run() to stop the chain.
     app.use("/api", jwt.middleware());    // sets req.attr("user"), req.attr("claims"); else 401
     app.use("/admin", BasicAuth.require((u, p) -> check(u, p)));
 
+## Hardening, roles, tests
+    app.use(SecurityHeaders.defaults().csp("default-src 'self'").hsts(Duration.ofDays(365), req -> isHttps(req)));   // nosniff, DENY, no-referrer, COOP/CORP; HSTS only when the predicate says HTTPS
+    String h = PasswordHasher.hash(pw);  PasswordHasher.verify(pw, h)   // PBKDF2, 210000 iters; needsRehash(h)
+    app.use("/admin", Auth.requireRole("admin"));   // after jwt.middleware(); claim role|roles; 401 no user, 403 wrong role; requireAll(...). Auth and RateLimit rejections throw HttpException, so onError and problem+json apply
+    JoltTest.of(app).session().post("/login").expect(200).jsonEquals("user.name","Ada");   // no socket; session() keeps cookies
+
 ## Config (immutable, fluent copies)
     JoltConfig.defaults().maxConnections(1000).maxHeaderBytes(16384).maxBodyBytes(1<<20)
         .maxRequestsPerConnection(100).readTimeout(Duration.ofSeconds(10))
         .keepAliveTimeout(Duration.ofSeconds(5)).jsonMapper(myMapper)
         .bindAddress("0.0.0.0")      // default 127.0.0.1 (loopback only); 0.0.0.0 must be explicit
+    JoltConfig.fromEnv()         // JOLT_BIND_ADDRESS, JOLT_MAX_BODY_BYTES, JOLT_MAX_CONNECTIONS; bad value throws
+    app.listen(8080).closeOnShutdown();   // JVM shutdown hook calls close()
 Over limits: 431/413/408/503 respond automatically. Swap JSON via the JsonMapper interface.
 
 ## Introspection
@@ -67,16 +97,16 @@ Streamable HTTP JSON-RPC: initialize, tools/list, tools/call. Tool args: path pa
 
 ## Complete example
     record Todo(String title) {}
-    Map<String, Todo> db = new ConcurrentHashMap<>();
+    Map<Integer, Todo> db = new ConcurrentHashMap<>();
     App app = Jolt.create();
     app.use("/todos", JwtAuth.hs256(secret).middleware());
     app.post("/todos", (req, res) -> {
         Todo t = req.body(Todo.class);
-        db.put(String.valueOf(db.size() + 1), t);
+        db.put(db.size() + 1, t);
         res.status(201).json(t);
     });
     app.get("/todos/:id", (req, res) -> {
-        Todo t = db.get(req.param("id"));
+        Todo t = db.get(Integer.parseInt(req.param("id")));
         if (t == null) throw new HttpException(404, "Not found");
         res.json(t);
     }).tool("Fetch a todo by id");

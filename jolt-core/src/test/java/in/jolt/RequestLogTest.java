@@ -55,6 +55,26 @@ class RequestLogTest {
     }
 
     @Test
+    void mappedDomainExceptionsLogTheStatusTheClientReceived() {
+        Capture log = new Capture();
+        App app = app(log);
+        app.onError(IllegalArgumentException.class, e -> Reply.status(409, "taken"));
+        app.get(
+                "/taken",
+                (req, res) -> {
+                    throw new IllegalArgumentException("taken");
+                });
+        JoltTest.of(app).get("/taken").expect(409);
+        JoltTest.of(app).get("/boom").expect(500);
+        assertTrue(
+                log.lines.stream().anyMatch(l -> l.startsWith("GET /taken 409 ")),
+                log.lines.toString());
+        assertTrue(
+                log.lines.stream().anyMatch(l -> l.startsWith("GET /boom 500 ")),
+                log.lines.toString());
+    }
+
+    @Test
     void logsMethodPathStatusAndDuration() {
         Capture log = new Capture();
         JoltTest.of(app(log)).get("/hi").expect(200);

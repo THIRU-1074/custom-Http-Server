@@ -6,9 +6,11 @@ import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.Claim;
 import com.auth0.jwt.interfaces.DecodedJWT;
+import in.jolt.Capability;
 import in.jolt.HttpException;
 import in.jolt.HttpStatus;
 import in.jolt.Middleware;
+import in.jolt.Request;
 import in.jolt.Response;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -102,6 +104,58 @@ public final class JwtAuth {
             req.attr("user", jwt.getSubject()).attr("claims", claims(jwt));
             next.run();
         };
+    }
+
+    /** Capability verifying a bearer JWT and extracting an immutable {@link Principal}. */
+    public Capability<Principal> capability() {
+        Middleware base = middleware();
+        Middleware guard =
+                (req, res, next) ->
+                        base.handle(
+                                req,
+                                res,
+                                () -> {
+                                    if (req.attr("user") == null) {
+                                        throw unauthorized(res, "Missing subject");
+                                    }
+                                    next.run();
+                                });
+        return Capability.of("jwt", guard, JwtAuth::extractPrincipal);
+    }
+
+    /** Refined capability requiring the caller to hold at least one of {@code roles}. */
+    public Capability<Principal> roleCapability(String... roles) {
+        validateRoles(roles);
+        Middleware guard = Auth.requireRole(roles);
+        return capability().refine(String.join("|", roles), guard);
+    }
+
+    /** Refined capability requiring the caller to hold every role in {@code roles}. */
+    public Capability<Principal> allRolesCapability(String... roles) {
+        validateRoles(roles);
+        Middleware guard = Auth.requireAll(roles);
+        return capability().refine(String.join("&", roles), guard);
+    }
+
+    private static void validateRoles(String... roles) {
+        if (roles == null || roles.length == 0) {
+            throw new IllegalArgumentException("At least one role is required");
+        }
+        for (String role : roles) {
+            if (role == null || role.isBlank()) {
+                throw new IllegalArgumentException("Role must not be blank");
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Principal extractPrincipal(Request req) {
+        String subject = (String) req.attr("user");
+        if (subject == null) {
+            return null;
+        }
+        Map<String, Object> claims = (Map<String, Object>) req.attr("claims");
+        return new Principal(subject, claims, Auth.rolesOf(claims));
     }
 
     private static HttpException unauthorized(Response res, String message) {

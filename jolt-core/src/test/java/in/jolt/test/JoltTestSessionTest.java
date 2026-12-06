@@ -128,10 +128,31 @@ class JoltTestSessionTest {
         var r = JoltTest.of(app).get("/profile").expect(200);
         var e = assertThrows(AssertionError.class, () -> r.jsonEquals("address.city", "Paris"));
         assertEquals(
-                "GET /profile: expected json address.city <Paris> but was <London>",
+                "GET /profile: expected json address.city <Paris> but was <London>, body="
+                        + r.text(),
                 e.getMessage());
         var m = assertThrows(AssertionError.class, () -> r.jsonEquals("nope.x", "v"));
-        assertEquals("GET /profile: json path nope.x is missing (expected <v>)", m.getMessage());
+        assertEquals(
+                "GET /profile: json path nope.x is missing (expected <v>), body=" + r.text(),
+                m.getMessage());
+    }
+
+    @Test
+    void jsonEqualsFailureIncludesRequestIdAndBodyExcerpt() {
+        app.get(
+                "/traced",
+                (req, res) -> res.header("X-Request-Id", "req-42").text("{\"state\":  \"open\"}"));
+        var r = JoltTest.of(app).get("/traced").expect(200);
+        var e = assertThrows(AssertionError.class, () -> r.jsonEquals("state", "closed"));
+        assertEquals(
+                "GET /traced: expected json state <closed> but was <open>, requestId=req-42,"
+                        + " body={\"state\": \"open\"}",
+                e.getMessage());
+        var m = assertThrows(AssertionError.class, () -> r.jsonEquals("owner", "ada"));
+        assertEquals(
+                "GET /traced: json path owner is missing (expected <ada>), requestId=req-42,"
+                        + " body={\"state\": \"open\"}",
+                m.getMessage());
     }
 
     @Test
@@ -156,6 +177,6 @@ class JoltTestSessionTest {
     void jsonOnNonJsonBodyFailsClearly() {
         var r = JoltTest.of(app).post("/login").expect(200);
         var e = assertThrows(AssertionError.class, () -> r.jsonField("a"));
-        assertEquals("POST /login: body is not valid JSON", e.getMessage());
+        assertEquals("POST /login: body is not valid JSON (status 200, body=ok)", e.getMessage());
     }
 }

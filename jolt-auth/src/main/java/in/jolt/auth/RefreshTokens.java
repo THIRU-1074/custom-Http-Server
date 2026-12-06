@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
@@ -26,7 +27,11 @@ public final class RefreshTokens {
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
 
     private final JwtAuth jwt;
+    private static final System.Logger LOG = System.getLogger(RefreshTokens.class.getName());
+    private static final AtomicBoolean WARNED_IN_MEMORY = new AtomicBoolean();
+
     private RefreshStore store = RefreshStore.inMemory(10_000);
+    private boolean defaultStore = true;
     private Duration accessTtl = Duration.ofMinutes(15);
     private Duration refreshTtl = Duration.ofDays(30);
     private Function<String, Map<String, ?>> claims = subject -> Map.of();
@@ -38,7 +43,9 @@ public final class RefreshTokens {
     }
 
     /**
-     * Access tokens last 15 minutes, refresh tokens 30 days, kept in a 10000-entry memory store.
+     * Access tokens last 15 minutes, refresh tokens 30 days, kept in a 10000-entry memory store
+     * that a restart empties (logged once as a warning); pass a durable {@link #store} in
+     * production.
      */
     public static RefreshTokens of(JwtAuth jwt) {
         return new RefreshTokens(jwt);
@@ -56,6 +63,7 @@ public final class RefreshTokens {
 
     public RefreshTokens store(RefreshStore store) {
         this.store = Objects.requireNonNull(store);
+        this.defaultStore = false;
         return this;
     }
 
@@ -84,6 +92,7 @@ public final class RefreshTokens {
     public Pair issue(String subject) {
         String access = jwt.sign(subject, claims.apply(subject), accessTtl);
         String refresh = random(32);
+        warnIfInMemoryDefault();
         try {
             store.save(entry(refresh, subject, random(16)));
         } catch (IllegalStateException e) {
@@ -175,5 +184,19 @@ public final class RefreshTokens {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
+    }
+
+    private void warnIfInMemoryDefault() {
+        if (defaultStore && WARNED_IN_MEMORY.compareAndSet(false, true)) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "RefreshTokens is using the default in-memory RefreshStore: every restart"
+                            + " signs all users out. Call store(...) with a durable RefreshStore"
+                            + " in production.");
+        }
+    }
+
+    static void resetInMemoryWarningForTest() {
+        WARNED_IN_MEMORY.set(false);
     }
 }

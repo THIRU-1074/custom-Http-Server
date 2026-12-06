@@ -20,8 +20,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /** An HTTP application: a {@link Router} that can listen on a port. */
 public final class App extends Router {
@@ -36,7 +38,13 @@ public final class App extends Router {
 
     private record Entry(long order, ErrorMapper.WithRequest<?> mapper) {}
 
+    private record MethodPath(String method, String path) {}
+
+    private static final Pattern FEATURE_NAME = Pattern.compile("[a-z][a-z0-9_-]{0,63}");
+
     private final Map<Class<?>, Entry> mappers = new ConcurrentHashMap<>();
+    private final Map<Class<?>, String> errorMapperOwners = new ConcurrentHashMap<>();
+    private final List<FeatureInfo> registeredFeatures = new ArrayList<>();
     private volatile Views views;
     private volatile List<BodyCodec> codecs = List.of();
     private final AtomicLong registrations = new AtomicLong();
@@ -45,6 +53,7 @@ public final class App extends Router {
     private final Health health = new Health();
     private final List<Server.Hook> hooks = new ArrayList<>();
     private boolean listening;
+    private volatile boolean agentMapExposed;
     private final Tasks tasks = new Tasks();
 
     private final ConnectionHandler.Dispatcher dispatcher =
@@ -122,6 +131,164 @@ public final class App extends Router {
         Objects.requireNonNull(mapper, "mapper");
         mappers.put(type, new Entry(registrations.getAndIncrement(), mapper));
         return this;
+    }
+
+    void checkFeatureErrorMapper(String featureName, Class<?> type) {
+        Objects.requireNonNull(type, "type");
+        String owner = errorMapperOwners.get(type);
+        if (owner != null && !owner.equals(featureName)) {
+            throw new IllegalStateException(
+                    "Error mapper for "
+                            + type.getName()
+                            + " is already registered by feature '"
+                            + owner
+                            + "'");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    <E> void registerFeatureErrorMapper(
+            String featureName, Class<E> type, ErrorMapper.WithRequest<?> mapper) {
+        checkFeatureErrorMapper(featureName, type);
+        errorMapperOwners.put(type, featureName);
+        onError(type, (ErrorMapper.WithRequest<E>) mapper);
+    }
+
+    /** Registers one or more vertical {@link Feature} slices on this application. */
+    public synchronized App feature(Feature... features) {
+        Objects.requireNonNull(features, "features");
+        for (Feature f : features) {
+            Objects.requireNonNull(f, "feature");
+        }
+        for (Feature f : features) {
+            registerFeature(f);
+        }
+        return this;
+    }
+
+    /** Metadata for all registered vertical {@link Feature} slices in registration order. */
+    public synchronized List<FeatureInfo> features() {
+        return List.copyOf(registeredFeatures);
+    }
+
+    /** Registers a typed {@link AsyncAction} at {@code path}. */
+    public <I, O> App action(String path, Class<I> inputType, AsyncAction.Handler<I, O> handler) {
+        return AsyncAction.create(path, inputType, handler).mount(this);
+    }
+
+    /** Registers a typed {@link AsyncAction} at {@code path} with custom {@code options}. */
+    public <I, O> App action(
+            String path,
+            Class<I> inputType,
+            AsyncActionOptions options,
+            AsyncAction.Handler<I, O> handler) {
+        return AsyncAction.create(path, inputType, options, handler).mount(this);
+    }
+
+    /** Registers a bodiless {@link AsyncAction} at {@code path}. */
+    public <O> App action(String path, AsyncAction.BodilessHandler<O> handler) {
+        return AsyncAction.create(path, handler).mount(this);
+    }
+
+    /** Registers a bodiless {@link AsyncAction} at {@code path} with custom {@code options}. */
+    public <O> App action(
+            String path, AsyncActionOptions options, AsyncAction.BodilessHandler<O> handler) {
+        return AsyncAction.create(path, options, handler).mount(this);
+    }
+
+    /** Mounts an existing {@link AsyncAction} onto this application. */
+    public App action(AsyncAction<?, ?> action) {
+        return Objects.requireNonNull(action, "action").mount(this);
+    }
+
+    private void registerFeature(Feature feature) {
+        String name = feature.name();
+        if (name == null || !FEATURE_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException(
+                    "Invalid feature name (must match [a-z][a-z0-9_-]{0,63}): " + name);
+        }
+        String basePath = normalizeFeatureBasePath(feature.basePath());
+        for (FeatureInfo existing : registeredFeatures) {
+            if (existing.name().equals(name)) {
+                throw new IllegalStateException("Duplicate feature name: " + name);
+            }
+            if (basePathsOverlap(basePath, existing.basePath())) {
+                throw new IllegalStateException(
+                        "Feature '"
+                                + name
+                                + "' basePath '"
+                                + basePath
+                                + "' overlaps with feature '"
+                                + existing.name()
+                                + "' basePath '"
+                                + existing.basePath()
+                                + "'");
+            }
+        }
+
+        Router sub = new Router();
+        FeatureContext ctx = new FeatureContext(this, name, basePath, sub);
+        feature.register(ctx);
+        sub.stampFeature(name);
+
+        String mountPrefix = basePath.equals("/") ? "" : basePath;
+        List<RouteSpec> prefixedSpecs = new ArrayList<>();
+        Set<MethodPath> existingRoutes = new HashSet<>();
+        for (RouteSpec existing : routeSpecs()) {
+            existingRoutes.add(
+                    new MethodPath(existing.method(), normalizeRoutePath(existing.path())));
+        }
+        for (RouteSpec spec : sub.routeSpecs()) {
+            RouteSpec prefixed = spec.withPath(Router.joinPath(mountPrefix, spec.path()));
+            MethodPath mp = new MethodPath(prefixed.method(), normalizeRoutePath(prefixed.path()));
+            if (!existingRoutes.add(mp)) {
+                throw new IllegalStateException(
+                        "Route collision for "
+                                + prefixed.method()
+                                + " "
+                                + prefixed.path()
+                                + " in feature '"
+                                + name
+                                + "'");
+            }
+            prefixedSpecs.add(prefixed);
+        }
+
+        ctx.commit();
+        useFeature(basePath, sub, name);
+        registeredFeatures.add(
+                new FeatureInfo(name, basePath, feature.migrationsPath(), prefixedSpecs));
+    }
+
+    private static String normalizeFeatureBasePath(String raw) {
+        Objects.requireNonNull(raw, "basePath");
+        if (!raw.startsWith("/")) {
+            throw new IllegalArgumentException("Feature basePath must start with '/': " + raw);
+        }
+        if (raw.contains("..")) {
+            throw new IllegalArgumentException("Feature basePath must not contain '..': " + raw);
+        }
+        String p = raw;
+        while (p.length() > 1 && p.endsWith("/")) {
+            p = p.substring(0, p.length() - 1);
+        }
+        return p;
+    }
+
+    private static boolean basePathsOverlap(String a, String b) {
+        return a.equals(b)
+                || a.equals("/")
+                || b.equals("/")
+                || a.startsWith(b + "/")
+                || b.startsWith(a + "/");
+    }
+
+    private static String normalizeRoutePath(String path) {
+        String p = path;
+        while (p.length() > 1 && p.endsWith("/")) {
+            p = p.substring(0, p.length() - 1);
+        }
+        return p;
     }
 
     /**
@@ -220,9 +387,9 @@ public final class App extends Router {
         return codecs;
     }
 
-    /** Minimal OpenAPI 3.1 JSON describing the registered routes. */
+    /** OpenAPI 3.1 JSON describing the registered routes and typed contracts. */
     public String openApi() {
-        return OpenApi.generate(routes(), "Jolt API");
+        return OpenApi.generateSpecs(routeSpecs(), "Jolt API");
     }
 
     /** Opt-in introspection: {@code GET /_jolt/routes} and {@code GET /_jolt/openapi.json}. */
@@ -233,6 +400,47 @@ public final class App extends Router {
                 (req, res) ->
                         res.send(openApi().getBytes(StandardCharsets.UTF_8))
                                 .header("Content-Type", "application/json; charset=utf-8"));
+        return this;
+    }
+
+    /** Opt-in agent route map at {@code GET /.well-known/llms.txt}; idempotent. */
+    public App exposeAgentMap() {
+        return exposeAgentMap("Jolt App", null);
+    }
+
+    /**
+     * Opt-in agent route map at {@code GET /.well-known/llms.txt} with {@code guard}; idempotent.
+     */
+    public App exposeAgentMap(Middleware guard) {
+        return exposeAgentMap("Jolt App", guard);
+    }
+
+    /**
+     * Opt-in agent route map at {@code GET /.well-known/llms.txt} with {@code title}; idempotent.
+     */
+    public App exposeAgentMap(String title) {
+        return exposeAgentMap(title, null);
+    }
+
+    /**
+     * Opt-in agent route map at {@code GET /.well-known/llms.txt} with {@code title} and optional
+     * {@code guard}; idempotent.
+     */
+    public synchronized App exposeAgentMap(String title, Middleware guard) {
+        Objects.requireNonNull(title, "title");
+        if (agentMapExposed) {
+            return this;
+        }
+        agentMapExposed = true;
+        Handler map =
+                (req, res) ->
+                        res.send(Contracts.llmsTxt(this, title).getBytes(StandardCharsets.UTF_8))
+                                .header("Content-Type", "text/plain; charset=utf-8");
+        if (guard == null) {
+            get("/.well-known/llms.txt", map);
+        } else {
+            get("/.well-known/llms.txt", guard, map);
+        }
         return this;
     }
 
@@ -258,6 +466,15 @@ public final class App extends Router {
     public App health(String name, Supplier<Boolean> check, Duration timeout) {
         health.add(name, check, timeout);
         return this;
+    }
+
+    /**
+     * Evaluates every registered {@link #health} check now and returns the snapshot; works with or
+     * without {@link #exposeMetrics()}.
+     */
+    public HealthReport healthReport() {
+        Health.Report report = health.run();
+        return new HealthReport(report.up(), report.checks());
     }
 
     /**
@@ -312,11 +529,25 @@ public final class App extends Router {
     }
 
     /**
+     * Runs {@code hook} on {@link Server#close()} after the server stops accepting and before
+     * waiting for in-flight requests to drain, in reverse registration order.
+     */
+    public App onDraining(Runnable hook) {
+        return register(null, Objects.requireNonNull(hook, "hook"), null);
+    }
+
+    /**
      * Runs {@code hook} on {@link Server#close()} after in-flight requests drained, in reverse
      * registration order; a failure is logged and the rest still run.
      */
     public App onStop(Runnable hook) {
         return register(null, hook);
+    }
+
+    synchronized void onStopIfNotListening(Runnable hook) {
+        if (!listening) {
+            onStop(hook);
+        }
     }
 
     /**
@@ -344,6 +575,20 @@ public final class App extends Router {
         return schedule(name, period, period, task);
     }
 
+    /** Names of the tasks registered with {@link #every} and {@link #after}, sorted. */
+    public List<String> taskNames() {
+        return tasks.names();
+    }
+
+    /**
+     * Runs the named task once now on the calling thread, whether or not the app is listening.
+     * Unknown names throw {@link IllegalArgumentException}; a run already going throws {@link
+     * IllegalStateException}; a throw from the task is rethrown.
+     */
+    public void runTask(String name) {
+        tasks.run(name);
+    }
+
     /** Runs {@code task} once, {@code delay} after {@link #listen}, as {@link #every}. */
     public App after(Duration delay, Runnable task) {
         return after(tasks.nextName(), delay, task);
@@ -365,6 +610,47 @@ public final class App extends Router {
         }
     }
 
+    synchronized void validateHealth(String name, Supplier<Boolean> check, Duration timeout) {
+        health.validate(name, check, timeout);
+    }
+
+    synchronized void validateHook(Runnable start, Runnable stop) {
+        validateHook(start, null, stop);
+    }
+
+    synchronized void validateDrainingHook(Runnable hook) {
+        validateHook(null, Objects.requireNonNull(hook, "hook"), null);
+    }
+
+    private void validateHook(Runnable start, Runnable draining, Runnable stop) {
+        if (listening) {
+            throw new IllegalStateException("Lifecycle hooks must be registered before listen()");
+        }
+        if (start == null && draining == null && stop == null) {
+            throw new NullPointerException("hook");
+        }
+    }
+
+    synchronized void validateEvery(String name, Duration period, Runnable body) {
+        requirePositive(period, "period");
+        validateSchedule(name, body);
+    }
+
+    synchronized void validateAfter(String name, Duration delay, Runnable body) {
+        Objects.requireNonNull(delay, "delay");
+        if (delay.isNegative()) {
+            throw new IllegalArgumentException("delay must not be negative");
+        }
+        validateSchedule(name, body);
+    }
+
+    private void validateSchedule(String name, Runnable body) {
+        if (listening) {
+            throw new IllegalStateException("Tasks must be registered before listen()");
+        }
+        tasks.validate(name, body);
+    }
+
     private synchronized App schedule(String name, Duration delay, Duration period, Runnable body) {
         if (listening) {
             throw new IllegalStateException("Tasks must be registered before listen()");
@@ -374,14 +660,38 @@ public final class App extends Router {
     }
 
     private synchronized App register(Runnable start, Runnable stop) {
-        if (listening) {
-            throw new IllegalStateException("Lifecycle hooks must be registered before listen()");
-        }
-        if (start == null && stop == null) {
-            throw new NullPointerException("hook");
-        }
-        hooks.add(new Server.Hook(start, stop));
+        return register(start, null, stop);
+    }
+
+    private synchronized App register(Runnable start, Runnable draining, Runnable stop) {
+        validateHook(start, draining, stop);
+        hooks.add(new Server.Hook(start, draining, stop));
         return this;
+    }
+
+    /**
+     * Starts registered {@code onStart}, {@code lifecycle}, and scheduled task hooks without
+     * binding a socket, returning an idempotent {@link AutoCloseable} that stops them in reverse
+     * order.
+     */
+    public synchronized AutoCloseable startLifecycle() {
+        if (listening) {
+            throw new IllegalStateException("Lifecycle already running via listen()");
+        }
+        List<Server.Hook> started = Server.startHooks(List.copyOf(hooks));
+        listening = true;
+        AtomicBoolean closed = new AtomicBoolean();
+        return () -> {
+            if (closed.compareAndSet(false, true)) {
+                try {
+                    Server.stopHooks(started);
+                } finally {
+                    synchronized (App.this) {
+                        listening = false;
+                    }
+                }
+            }
+        };
     }
 
     /**
@@ -389,6 +699,9 @@ public final class App extends Router {
      * returns immediately.
      */
     public synchronized Server listen(int port) {
+        if (listening) {
+            throw new IllegalStateException("Already listening");
+        }
         listening = true;
         boolean started = false;
         try {
