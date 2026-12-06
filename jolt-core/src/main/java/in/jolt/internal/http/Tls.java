@@ -9,6 +9,7 @@ import java.security.KeyStore;
 import java.util.Arrays;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLServerSocket;
 
 /** TLS setup: PKCS12 loading and the hardened protocol and cipher selection. */
@@ -44,6 +45,15 @@ public final class Tls {
                 Arrays.stream(socket.getEnabledCipherSuites())
                         .filter(Tls::isAllowed)
                         .toArray(String[]::new));
+    }
+
+    /**
+     * Offers {@code h2} then {@code http/1.1} by ALPN, keeping the hardened protocols and suites.
+     */
+    public static void offerH2(SSLServerSocket socket) {
+        SSLParameters p = socket.getSSLParameters();
+        p.setApplicationProtocols(new String[] {"h2", "http/1.1"});
+        socket.setSSLParameters(p);
     }
 
     /** TLS 1.3 suites, and TLS 1.2 suites with forward secrecy and an AEAD cipher. */

@@ -47,6 +47,20 @@ public final class TrustedProxies {
             byte[] body,
             String peer,
             boolean tls) {
+        return request(config, method, path, rawQuery, headers, body, peer, tls, "HTTP/1.1");
+    }
+
+    /** As above, for a request that arrived over {@code protocol}. */
+    public Request request(
+            JoltConfig config,
+            String method,
+            String path,
+            String rawQuery,
+            Map<String, String> headers,
+            byte[] body,
+            String peer,
+            boolean tls,
+            String protocol) {
         String address = peer;
         String scheme = tls ? "https" : null;
         String host = null;
@@ -72,7 +86,8 @@ public final class TrustedProxies {
                 address,
                 scheme,
                 host,
-                config);
+                config,
+                protocol);
     }
 
     private String forwardedFor(String header, String peer) {

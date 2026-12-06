@@ -246,7 +246,8 @@ class LifecycleTest {
                         d.streamIdleTimeout(),
                         d.streamMaxDuration(),
                         d.wsMaxFrameBytes(),
-                        d.wsMaxMessageBytes());
+                        d.wsMaxMessageBytes(),
+                        d.http2());
         List<String> events = new ArrayList<>();
         int port = freePort();
         App app = Jolt.create(bad);

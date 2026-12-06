@@ -34,7 +34,7 @@ public final class StreamGuard {
         }
     }
 
-    private final Socket socket;
+    private final Runnable onExpire;
     private final Thread owner = Thread.currentThread();
     private final long idleNanos;
     private final long maxNanos;
@@ -45,7 +45,15 @@ public final class StreamGuard {
 
     /** Starts watching {@code socket} on behalf of the calling thread. */
     public StreamGuard(Socket socket, Duration idle, Duration max) {
-        this.socket = socket;
+        this(() -> close(socket), idle, max);
+    }
+
+    /**
+     * Starts watching on behalf of the calling thread; {@code onExpire} runs before interrupting
+     * it.
+     */
+    public StreamGuard(Runnable onExpire, Duration idle, Duration max) {
+        this.onExpire = onExpire;
         this.idleNanos = idle.toNanos();
         this.maxNanos = max.isZero() || max.isNegative() ? 0 : max.toNanos();
         schedule(maxNanos > 0 ? Math.min(idleNanos, maxNanos) : idleNanos);
@@ -82,10 +90,17 @@ public final class StreamGuard {
         }
         LOG.log(System.Logger.Level.DEBUG, "Closing stalled or expired stream");
         try {
+            onExpire.run();
+        } finally {
+            owner.interrupt();
+        }
+    }
+
+    private static void close(Socket socket) {
+        try {
             socket.close();
         } catch (IOException e) {
             LOG.log(System.Logger.Level.DEBUG, "Close failed", e);
         }
-        owner.interrupt();
     }
 }

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -156,5 +157,36 @@ class ConfigTest {
     void loadReadsTheProcessEnvironment() {
         Config c = Config.load();
         assertEquals(System.getenv("PATH") != null, c.has("path"));
+    }
+
+    @Test
+    void http2IsOffByDefaultAndEveryWitherKeepsIt() {
+        assertFalse(JoltConfig.defaults().http2());
+        JoltConfig on = JoltConfig.defaults().http2(true);
+        List<JoltConfig> copies =
+                List.of(
+                        on.maxConnections(5),
+                        on.maxHeaderBytes(5000),
+                        on.maxBodyBytes(5),
+                        on.maxRequestsPerConnection(5),
+                        on.readTimeout(Duration.ofSeconds(1)),
+                        on.keepAliveTimeout(Duration.ofSeconds(1)),
+                        on.jsonMapper(on.jsonMapper()),
+                        on.maxRequestLineBytes(5000),
+                        on.maxHeaderCount(5),
+                        on.secureCookies(true),
+                        on.maxStaticFileBytes(5),
+                        on.bindAddress("0.0.0.0"),
+                        on.maxPartBytes(5),
+                        on.maxParts(5),
+                        on.trustProxy("10.0.0.0/8"),
+                        on.problemJson(true),
+                        on.tls((javax.net.ssl.SSLContext) null),
+                        on.streamTimeouts(Duration.ofSeconds(1), Duration.ZERO),
+                        on.wsLimits(5, 5));
+        for (JoltConfig c : copies) {
+            assertTrue(c.http2(), c.toString());
+        }
+        assertFalse(on.http2(false).http2());
     }
 }
