@@ -2,6 +2,15 @@
 
 Rules for AI coding tools working in this repo. See [CONSTITUTION.md](CONSTITUTION.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Quick start
+
+- Build once: `mvn -B install -DskipTests`
+- Check everything before you finish: `python scripts/jolt-check.py` (lint, size guards, zero-dependency check, `mvn -B verify`). Run one Maven build at a time.
+- Format Java: `mvn spotless:apply`
+- API you are building against: [llms.txt](llms.txt), then [llms-extras.txt](llms-extras.txt) or [llms-agent.txt](llms-agent.txt) as needed.
+
+## Code rules
+
 - No comments that restate the code. No `// Step 1` narration.
 - No emojis in code, docs or commits.
 - Javadoc on public API only, at most 3 lines unless the behavior is subtle.
@@ -52,7 +61,7 @@ Follow this loop for every change:
 
 ## Reference apps
 
-- `bookmyshow-jolt` is the dogfood app: every workaround for a Jolt gap there carries `TODO(jolt#N)` citing an open issue. When a release fixes the issue, upgrade the app, delete the workaround, and mark the row done in its `docs/JOLT_GAPS.md`.
+- [`bookmyshow-jolt`](https://github.com/THIRU-1074/bookmyshow-jolt) is the dogfood app, in its own repository: every workaround for a Jolt gap there carries `TODO(jolt#N)` citing an open issue. When a release fixes the issue, upgrade the app, delete the workaround, and mark the row done in its `docs/JOLT_GAPS.md`.
 - Keep `examples/todos-solid` building and free of workarounds; it runs in the default reactor.
 
 ## Worktrees and workspace hygiene
