@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://thiru-1074.github.io/custom-Http-Server/
+    about: Guides and API reference
+  - name: Report a security vulnerability
+    url: https://github.com/THIRU-1074/custom-Http-Server/security/advisories/new
+    about: Report security problems privately, not as a public issue
