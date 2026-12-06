@@ -40,7 +40,7 @@ class Http2Test {
     static void setUp() throws Exception {
         client =
                 HttpClient.newBuilder()
-                        .sslContext(TestCerts.trustAll())
+                        .sslContext(TestCerts.trusting())
                         .version(HttpClient.Version.HTTP_2)
                         .connectTimeout(Duration.ofSeconds(5))
                         .build();

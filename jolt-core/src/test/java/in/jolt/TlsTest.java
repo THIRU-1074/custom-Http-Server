@@ -30,8 +30,8 @@ class TlsTest {
         keystore = TestCerts.keystore();
     }
 
-    private static SSLContext trustAll() throws Exception {
-        return TestCerts.trustAll();
+    private static SSLContext trusting() throws Exception {
+        return TestCerts.trusting();
     }
 
     private static App app() {
@@ -42,7 +42,7 @@ class TlsTest {
 
     @Test
     void servesHttpsAndReportsTheScheme() throws Exception {
-        HttpClient client = HttpClient.newBuilder().sslContext(trustAll()).build();
+        HttpClient client = HttpClient.newBuilder().sslContext(trusting()).build();
         try (Server server = app().listen(0)) {
             HttpResponse<String> r =
                     client.send(
@@ -67,7 +67,7 @@ class TlsTest {
         try (Server server = app().listen(0);
                 SSLSocket s =
                         (SSLSocket)
-                                trustAll()
+                                trusting()
                                         .getSocketFactory()
                                         .createSocket("127.0.0.1", server.port())) {
             s.setSoTimeout(3000);
@@ -139,7 +139,7 @@ class TlsTest {
                                 .readTimeout(readTimeout)
                                 .tls(keystore, PASSWORD));
         app.get("/scheme", (req, res) -> res.text(req.scheme()));
-        HttpClient client = HttpClient.newBuilder().sslContext(trustAll()).build();
+        HttpClient client = HttpClient.newBuilder().sslContext(trusting()).build();
         try (Server server = app.listen(0)) {
             java.net.Socket holder = new java.net.Socket("127.0.0.1", server.port());
             Thread.sleep(100);
@@ -187,7 +187,7 @@ class TlsTest {
         try (Server server = Jolt.create(config).listen(0);
                 SSLSocket s =
                         (SSLSocket)
-                                trustAll()
+                                trusting()
                                         .getSocketFactory()
                                         .createSocket("127.0.0.1", server.port())) {
             s.setSoTimeout(3000);

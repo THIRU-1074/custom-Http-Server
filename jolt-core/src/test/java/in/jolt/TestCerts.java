@@ -3,12 +3,14 @@ package in.jolt;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.cert.X509Certificate;
+import java.security.KeyStore;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 
-/** A self-signed localhost keystore generated once per test run, and a client that trusts it. */
+/**
+ * A self-signed localhost keystore generated once per test run, and a client context that trusts
+ * only that certificate.
+ */
 final class TestCerts {
 
     static final char[] PASSWORD = "changeit".toCharArray();
@@ -61,19 +63,19 @@ final class TestCerts {
         return file;
     }
 
-    static SSLContext trustAll() throws Exception {
-        TrustManager all =
-                new X509TrustManager() {
-                    public void checkClientTrusted(X509Certificate[] c, String a) {}
-
-                    public void checkServerTrusted(X509Certificate[] c, String a) {}
-
-                    public X509Certificate[] getAcceptedIssuers() {
-                        return new X509Certificate[0];
-                    }
-                };
+    static SSLContext trusting() throws Exception {
+        KeyStore server = KeyStore.getInstance("PKCS12");
+        try (var in = Files.newInputStream(keystore())) {
+            server.load(in, PASSWORD);
+        }
+        KeyStore trusted = KeyStore.getInstance(KeyStore.getDefaultType());
+        trusted.load(null, null);
+        trusted.setCertificateEntry("jolt", server.getCertificate("jolt"));
+        TrustManagerFactory tmf =
+                TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init(trusted);
         SSLContext ctx = SSLContext.getInstance("TLS");
-        ctx.init(null, new TrustManager[] {all}, null);
+        ctx.init(null, tmf.getTrustManagers(), null);
         return ctx;
     }
 }
