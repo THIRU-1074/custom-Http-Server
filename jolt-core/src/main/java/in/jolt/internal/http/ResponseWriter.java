@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** Serializes a {@link Response} as an HTTP/1.1 message. */
@@ -23,7 +25,7 @@ public final class ResponseWriter {
     public static void write(OutputStream out, Response res, boolean keepAlive, boolean headOnly)
             throws IOException {
         int status = res.statusCode();
-        boolean noBody = status == 204 || status == 304 || status < 200;
+        boolean noBody = bodyless(status);
         byte[] body = res.body();
         StringBuilder sb = head(res);
         if (!noBody) {
@@ -60,6 +62,20 @@ public final class ResponseWriter {
         StringBuilder sb = new StringBuilder(256);
         sb.append("HTTP/1.1 ").append(status).append(' ').append(HttpStatus.reasonFor(status));
         sb.append("\r\n");
+        for (Map.Entry<String, String> h : fields(res)) {
+            sb.append(h.getKey()).append(": ").append(h.getValue()).append("\r\n");
+        }
+        return sb;
+    }
+
+    /** True for statuses that never carry a body: 1xx, 204 and 304. */
+    public static boolean bodyless(int status) {
+        return status == 204 || status == 304 || status < 200;
+    }
+
+    /** The handler's headers without the framing ones, followed by {@code Date}. */
+    public static List<Map.Entry<String, String>> fields(Response res) {
+        List<Map.Entry<String, String>> fields = new ArrayList<>(res.headers().size() + 1);
         for (Map.Entry<String, String> h : res.headers()) {
             String name = h.getKey();
             if (name.equalsIgnoreCase("Content-Length")
@@ -67,12 +83,13 @@ public final class ResponseWriter {
                     || name.equalsIgnoreCase("Transfer-Encoding")) {
                 continue;
             }
-            sb.append(name).append(": ").append(h.getValue()).append("\r\n");
+            fields.add(h);
         }
-        return sb.append("Date: ")
-                .append(
+        fields.add(
+                Map.entry(
+                        "Date",
                         DateTimeFormatter.RFC_1123_DATE_TIME.format(
-                                ZonedDateTime.now(ZoneOffset.UTC)))
-                .append("\r\n");
+                                ZonedDateTime.now(ZoneOffset.UTC))));
+        return fields;
     }
 }

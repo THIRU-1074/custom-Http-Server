@@ -34,7 +34,8 @@ public record JoltConfig(
         Duration streamIdleTimeout,
         Duration streamMaxDuration,
         int wsMaxFrameBytes,
-        int wsMaxMessageBytes) {
+        int wsMaxMessageBytes,
+        boolean http2) {
 
     public static JoltConfig defaults() {
         return new JoltConfig(
@@ -58,7 +59,8 @@ public record JoltConfig(
                 Duration.ofSeconds(60),
                 Duration.ofHours(1),
                 64 * 1024,
-                1024 * 1024);
+                1024 * 1024,
+                false);
     }
 
     private static final System.Logger LOG = System.getLogger("in.jolt");
@@ -139,7 +141,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig maxHeaderBytes(int v) {
@@ -164,7 +167,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig maxBodyBytes(int v) {
@@ -189,7 +193,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig maxRequestsPerConnection(int v) {
@@ -214,7 +219,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig readTimeout(Duration v) {
@@ -239,7 +245,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig keepAliveTimeout(Duration v) {
@@ -264,7 +271,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig jsonMapper(JsonMapper v) {
@@ -289,7 +297,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig maxRequestLineBytes(int v) {
@@ -314,7 +323,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig maxHeaderCount(int v) {
@@ -339,7 +349,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig secureCookies(boolean v) {
@@ -364,7 +375,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     public JoltConfig maxStaticFileBytes(long v) {
@@ -389,7 +401,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     /**
@@ -418,7 +431,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     /**
@@ -451,7 +465,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     /**
@@ -484,7 +499,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     /**
@@ -517,7 +533,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     /**
@@ -546,7 +563,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     /**
@@ -575,7 +593,8 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     /**
@@ -627,7 +646,8 @@ public record JoltConfig(
                 idle,
                 max,
                 wsMaxFrameBytes,
-                wsMaxMessageBytes);
+                wsMaxMessageBytes,
+                http2);
     }
 
     /**
@@ -661,6 +681,37 @@ public record JoltConfig(
                 streamIdleTimeout,
                 streamMaxDuration,
                 maxFrameBytes,
-                maxMessageBytes);
+                maxMessageBytes,
+                http2);
+    }
+
+    /**
+     * Serves HTTP/2 as well as HTTP/1.1: negotiated by ALPN with {@link #tls}, by prior knowledge
+     * on cleartext. WebSocket stays on HTTP/1.1. Default off.
+     */
+    public JoltConfig http2(boolean enabled) {
+        return new JoltConfig(
+                maxConnections,
+                maxHeaderBytes,
+                maxBodyBytes,
+                maxRequestsPerConnection,
+                readTimeout,
+                keepAliveTimeout,
+                jsonMapper,
+                maxRequestLineBytes,
+                maxHeaderCount,
+                secureCookies,
+                maxStaticFileBytes,
+                bindAddress,
+                maxPartBytes,
+                maxParts,
+                trustedProxies,
+                problemJson,
+                tls,
+                streamIdleTimeout,
+                streamMaxDuration,
+                wsMaxFrameBytes,
+                wsMaxMessageBytes,
+                enabled);
     }
 }

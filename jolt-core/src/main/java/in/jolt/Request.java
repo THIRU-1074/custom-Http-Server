@@ -41,6 +41,7 @@ public final class Request implements Params {
     private final String scheme;
     private final String host;
     private final JoltConfig config;
+    private final String protocol;
     private List<Part> parts;
     private RouteSpec matchedRoute;
 
@@ -95,6 +96,34 @@ public final class Request implements Params {
             String scheme,
             String host,
             JoltConfig config) {
+        this(
+                method,
+                path,
+                rawQuery,
+                headers,
+                body,
+                mapper,
+                remoteAddress,
+                scheme,
+                host,
+                config,
+                "HTTP/1.1");
+    }
+
+    /** As above, with the protocol version the request arrived over, such as {@code "HTTP/2"}. */
+    public Request(
+            String method,
+            String path,
+            String rawQuery,
+            Map<String, String> headers,
+            byte[] body,
+            JsonMapper mapper,
+            String remoteAddress,
+            String scheme,
+            String host,
+            JoltConfig config,
+            String protocol) {
+        this.protocol = protocol;
         this.config = config;
         this.remoteAddress = remoteAddress;
         this.scheme = scheme;
@@ -110,6 +139,11 @@ public final class Request implements Params {
 
     public String method() {
         return method;
+    }
+
+    /** {@code "HTTP/1.0"}, {@code "HTTP/1.1"} (also for test requests) or {@code "HTTP/2"}. */
+    public String protocol() {
+        return protocol;
     }
 
     /** Percent-decoded path without the query string. */

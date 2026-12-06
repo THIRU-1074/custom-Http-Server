@@ -1,5 +1,6 @@
 package in.jolt;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,72 +11,27 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
-import java.security.cert.X509Certificate;
 import java.time.Duration;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class TlsTest {
 
-    private static final char[] PASSWORD = "changeit".toCharArray();
+    private static final char[] PASSWORD = TestCerts.PASSWORD;
 
-    @TempDir static Path dir;
     static Path keystore;
 
     @BeforeAll
     static void generateKeystore() throws Exception {
-        keystore = dir.resolve("test.p12");
-        String keytool =
-                Path.of(System.getProperty("java.home"), "bin", "keytool")
-                        .toAbsolutePath()
-                        .toString();
-        Process p =
-                new ProcessBuilder(
-                                keytool,
-                                "-genkeypair",
-                                "-alias",
-                                "jolt",
-                                "-keyalg",
-                                "RSA",
-                                "-keysize",
-                                "2048",
-                                "-dname",
-                                "CN=localhost",
-                                "-ext",
-                                "san=dns:localhost,ip:127.0.0.1",
-                                "-validity",
-                                "2",
-                                "-storetype",
-                                "PKCS12",
-                                "-keystore",
-                                keystore.toString(),
-                                "-storepass",
-                                new String(PASSWORD))
-                        .redirectErrorStream(true)
-                        .start();
-        p.getInputStream().readAllBytes();
-        assertEquals(0, p.waitFor());
+        keystore = TestCerts.keystore();
     }
 
     private static SSLContext trustAll() throws Exception {
-        TrustManager all =
-                new X509TrustManager() {
-                    public void checkClientTrusted(X509Certificate[] c, String a) {}
-
-                    public void checkServerTrusted(X509Certificate[] c, String a) {}
-
-                    public X509Certificate[] getAcceptedIssuers() {
-                        return new X509Certificate[0];
-                    }
-                };
-        SSLContext ctx = SSLContext.getInstance("TLS");
-        ctx.init(null, new TrustManager[] {all}, null);
-        return ctx;
+        return TestCerts.trustAll();
     }
 
     private static App app() {
@@ -225,5 +181,46 @@ class TlsTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> JoltConfig.defaults().tls(keystore, "wrong".toCharArray()));
+    }
+
+    private static String negotiate(JoltConfig config) throws Exception {
+        try (Server server = Jolt.create(config).listen(0);
+                SSLSocket s =
+                        (SSLSocket)
+                                trustAll()
+                                        .getSocketFactory()
+                                        .createSocket("127.0.0.1", server.port())) {
+            s.setSoTimeout(3000);
+            SSLParameters p = s.getSSLParameters();
+            p.setApplicationProtocols(new String[] {"h2", "http/1.1"});
+            s.setSSLParameters(p);
+            s.startHandshake();
+            return s.getApplicationProtocol();
+        }
+    }
+
+    @Test
+    void noAlpnUnlessHttp2IsEnabled() throws Exception {
+        String off = negotiate(JoltConfig.defaults().tls(keystore, PASSWORD));
+        assertTrue(off == null || off.isEmpty(), off);
+        assertEquals("h2", negotiate(JoltConfig.defaults().tls(keystore, PASSWORD).http2(true)));
+    }
+
+    @Test
+    void offeringH2KeepsTheHardenedProtocolsAndSuites() throws Exception {
+        SSLContext ctx = in.jolt.internal.http.Tls.context(keystore, PASSWORD);
+        try (SSLServerSocket plain =
+                        (SSLServerSocket) ctx.getServerSocketFactory().createServerSocket();
+                SSLServerSocket h2 =
+                        (SSLServerSocket) ctx.getServerSocketFactory().createServerSocket()) {
+            in.jolt.internal.http.Tls.harden(plain);
+            in.jolt.internal.http.Tls.harden(h2);
+            in.jolt.internal.http.Tls.offerH2(h2);
+            assertArrayEquals(plain.getEnabledProtocols(), h2.getEnabledProtocols());
+            assertArrayEquals(plain.getEnabledCipherSuites(), h2.getEnabledCipherSuites());
+            assertArrayEquals(
+                    new String[] {"h2", "http/1.1"},
+                    h2.getSSLParameters().getApplicationProtocols());
+        }
     }
 }

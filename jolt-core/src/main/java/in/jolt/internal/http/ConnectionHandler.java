@@ -7,6 +7,8 @@ import in.jolt.Reply;
 import in.jolt.Request;
 import in.jolt.Response;
 import in.jolt.WebSocketHandler;
+import in.jolt.internal.http2.Http2;
+import in.jolt.internal.http2.Http2Connection;
 import java.io.BufferedInputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -17,6 +19,7 @@ import java.net.SocketTimeoutException;
 import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.OptionalLong;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -53,6 +56,7 @@ public final class ConnectionHandler implements Runnable {
     private final TrustedProxies trusted;
     private final Poller poller;
     private final Consumer<ConnectionHandler> onClose;
+    private final Executor executor;
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile boolean idle = true;
     private volatile long idleSince = System.nanoTime();
@@ -94,6 +98,20 @@ public final class ConnectionHandler implements Runnable {
             TrustedProxies trusted,
             Poller poller,
             Consumer<ConnectionHandler> onClose) {
+        this(socket, config, dispatcher, draining, trusted, poller, onClose, null);
+    }
+
+    /** As above; HTTP/2 streams run on {@code executor}, or on new virtual threads when null. */
+    public ConnectionHandler(
+            Socket socket,
+            JoltConfig config,
+            Dispatcher dispatcher,
+            BooleanSupplier draining,
+            TrustedProxies trusted,
+            Poller poller,
+            Consumer<ConnectionHandler> onClose,
+            Executor executor) {
+        this.executor = executor == null ? r -> Thread.ofVirtual().start(r) : executor;
         this.socket = socket;
         this.config = config;
         this.dispatcher = dispatcher;
@@ -260,7 +278,39 @@ public final class ConnectionHandler implements Runnable {
             close();
             return;
         }
+        if (config.http2()
+                && socket instanceof SSLSocket tls
+                && "h2".equals(tls.getApplicationProtocol())) {
+            try {
+                if (Http2.readPreface(in)) {
+                    http2(true);
+                }
+            } catch (IOException e) {
+                LOG.log(System.Logger.Level.DEBUG, "Connection ended", e);
+            } finally {
+                close();
+            }
+            return;
+        }
         serve();
+    }
+
+    private void http2(boolean tls) {
+        new Http2Connection(
+                        socket,
+                        in,
+                        out,
+                        config,
+                        dispatcher,
+                        trusted,
+                        executor,
+                        draining,
+                        n -> {
+                            idleSince = System.nanoTime();
+                            idle = n == 0;
+                        },
+                        tls)
+                .run();
     }
 
     /** Continues a connection the poller found readable. */
@@ -315,6 +365,21 @@ public final class ConnectionHandler implements Runnable {
             }
             in.reset();
             socket.setSoTimeout((int) config.readTimeout().toMillis());
+            if (first == 'P' && served == 0 && config.http2() && !(socket instanceof SSLSocket)) {
+                in.mark(Http2.PREFACE_LENGTH);
+                boolean preface;
+                try {
+                    preface = Http2.readPreface(in);
+                } catch (SocketTimeoutException e) {
+                    writeError(out, config, 408, "Request Timeout");
+                    return false;
+                }
+                if (preface) {
+                    http2(false);
+                    return false;
+                }
+                in.reset();
+            }
 
             HttpParser.ParsedRequest parsed;
             try {
@@ -385,7 +450,8 @@ public final class ConnectionHandler implements Runnable {
                         p.headers(),
                         p.body(),
                         peer == null ? null : peer.getHostAddress(),
-                        socket instanceof SSLSocket);
+                        socket instanceof SSLSocket,
+                        p.version());
         return respond(dispatcher, config, req, this);
     }
 

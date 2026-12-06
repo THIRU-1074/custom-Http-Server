@@ -3,6 +3,7 @@ package in.jolt;
 import in.jolt.internal.http.StreamSink;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * A response body written incrementally as HTTP chunks on the connection's thread. Writes go out
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 public final class ResponseStream implements AutoCloseable {
 
     private final StreamSink sink;
+    private final ReentrantLock lock = new ReentrantLock();
     private boolean closed;
 
     ResponseStream(StreamSink sink) {
@@ -18,21 +20,26 @@ public final class ResponseStream implements AutoCloseable {
     }
 
     /** Sends {@code bytes} as one chunk; an empty array sends nothing. */
-    public synchronized ResponseStream write(byte[] bytes) throws IOException {
-        if (closed) {
-            throw new IOException("Stream closed");
-        }
-        if (bytes.length == 0) {
-            return this;
-        }
+    public ResponseStream write(byte[] bytes) throws IOException {
+        lock.lock();
         try {
-            sink.write(bytes);
-        } catch (IOException e) {
-            closed = true;
-            sink.abort();
-            throw e;
+            if (closed) {
+                throw new IOException("Stream closed");
+            }
+            if (bytes.length == 0) {
+                return this;
+            }
+            try {
+                sink.write(bytes);
+            } catch (IOException e) {
+                closed = true;
+                sink.abort();
+                throw e;
+            }
+            return this;
+        } finally {
+            lock.unlock();
         }
-        return this;
     }
 
     /** Sends {@code text} as UTF-8. */
@@ -40,19 +47,29 @@ public final class ResponseStream implements AutoCloseable {
         return write(text.getBytes(StandardCharsets.UTF_8));
     }
 
-    public synchronized void flush() throws IOException {
-        if (!closed) {
-            sink.flush();
+    public void flush() throws IOException {
+        lock.lock();
+        try {
+            if (!closed) {
+                sink.flush();
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
     /** Ends the body. Calling it again has no effect. */
     @Override
-    public synchronized void close() throws IOException {
-        if (closed) {
-            return;
+    public void close() throws IOException {
+        lock.lock();
+        try {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            sink.close();
+        } finally {
+            lock.unlock();
         }
-        closed = true;
-        sink.close();
     }
 }

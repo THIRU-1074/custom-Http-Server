@@ -68,6 +68,9 @@ public final class Server implements AutoCloseable {
                                 .getServerSocketFactory()
                                 .createServerSocket(port, 1024, address);
         Tls.harden(socket);
+        if (config.http2()) {
+            Tls.offerH2(socket);
+        }
         return socket;
     }
 
@@ -253,7 +256,8 @@ public final class Server implements AutoCloseable {
                             () -> closing,
                             trusted,
                             poller,
-                            this::release);
+                            this::release,
+                            executor);
             live.add(handler);
             Metrics opened = dispatcher.metrics();
             if (opened != null) {

@@ -75,4 +75,18 @@ class RequestTest {
         assertNull(r.attr("other"));
         assertNull(r.param("id"));
     }
+
+    @Test
+    void protocolDefaultsToHttp11AndReportsTheWireVersion() throws Exception {
+        assertEquals(
+                "HTTP/1.1", new Request("GET", "/", "", Map.of(), new byte[0], null).protocol());
+        App app = Jolt.create();
+        app.get("/v", (req, res) -> res.text(req.protocol()));
+        try (Server server = app.listen(0);
+                RawClient a = new RawClient(server.port());
+                RawClient b = new RawClient(server.port())) {
+            assertEquals("HTTP/1.1", a.get("/v").text());
+            assertEquals("HTTP/1.0", b.send("GET /v HTTP/1.0\r\n\r\n").read().text());
+        }
+    }
 }
