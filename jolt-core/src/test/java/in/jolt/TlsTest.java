@@ -175,7 +175,13 @@ class TlsTest {
 
     @Test
     void rejectedTlsClientsDoNotBlockTheAcceptor() throws Exception {
-        App app = Jolt.create(JoltConfig.defaults().maxConnections(1).tls(keystore, PASSWORD));
+        Duration readTimeout = Duration.ofSeconds(8);
+        App app =
+                Jolt.create(
+                        JoltConfig.defaults()
+                                .maxConnections(1)
+                                .readTimeout(readTimeout)
+                                .tls(keystore, PASSWORD));
         app.get("/scheme", (req, res) -> res.text(req.scheme()));
         HttpClient client = HttpClient.newBuilder().sslContext(trustAll()).build();
         try (Server server = app.listen(0)) {
@@ -196,7 +202,10 @@ class TlsTest {
                                     .build(),
                             HttpResponse.BodyHandlers.ofString());
             assertEquals("https", r.body());
-            assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() < 600);
+            long elapsed = Duration.ofNanos(System.nanoTime() - start).toMillis();
+            assertTrue(
+                    elapsed < readTimeout.toMillis() / 2,
+                    "request waited " + elapsed + " ms, as if blocked behind the silent client");
             silent.close();
         }
     }

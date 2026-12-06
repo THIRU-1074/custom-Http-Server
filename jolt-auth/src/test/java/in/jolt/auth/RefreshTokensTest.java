@@ -70,6 +70,42 @@ class RefreshTokensTest {
     }
 
     @Test
+    void defaultInMemoryStoreWarnsOnceAndADurableStoreDoesNot() {
+        java.util.List<java.util.logging.LogRecord> records = new java.util.ArrayList<>();
+        java.util.logging.Logger jul =
+                java.util.logging.Logger.getLogger(RefreshTokens.class.getName());
+        java.util.logging.Handler handler =
+                new java.util.logging.Handler() {
+                    @Override
+                    public void publish(java.util.logging.LogRecord r) {
+                        records.add(r);
+                    }
+
+                    @Override
+                    public void flush() {}
+
+                    @Override
+                    public void close() {}
+                };
+        jul.addHandler(handler);
+        try {
+            RefreshTokens.resetInMemoryWarningForTest();
+            tokens(RefreshStore.inMemory(10)).issue("ada");
+            assertEquals(0, records.size());
+            RefreshTokens defaults = RefreshTokens.of(jwt);
+            defaults.issue("ada");
+            defaults.issue("bob");
+            RefreshTokens.of(jwt).issue("cy");
+            assertEquals(1, records.size());
+            assertEquals(java.util.logging.Level.WARNING, records.get(0).getLevel());
+            assertTrue(records.get(0).getMessage().contains("in-memory RefreshStore"));
+        } finally {
+            jul.removeHandler(handler);
+            RefreshTokens.resetInMemoryWarningForTest();
+        }
+    }
+
+    @Test
     void issuesAnAccessTokenAndAnOpaqueRefreshToken() throws Exception {
         var pair = tokens(new MemoryRefreshStore(100)).issue("ada");
         assertEquals("ada", subjectOf(pair.accessToken()));

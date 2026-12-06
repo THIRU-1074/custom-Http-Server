@@ -497,6 +497,19 @@ public final class Response {
         return null;
     }
 
+    record HeaderSnapshot(List<Map.Entry<String, String>> headers, boolean typeExplicit) {}
+
+    HeaderSnapshot snapshotHeaders() {
+        return new HeaderSnapshot(List.copyOf(headers), typeExplicit);
+    }
+
+    Response resetForDryRun(HeaderSnapshot snapshot) {
+        headers.clear();
+        headers.addAll(snapshot.headers());
+        typeExplicit = snapshot.typeExplicit();
+        return this;
+    }
+
     Response replaceBody(byte[] bytes) {
         body = bytes;
         return this;

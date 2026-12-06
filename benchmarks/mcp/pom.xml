@@ -8,14 +8,14 @@
   </properties>
   <dependencies>
     <dependency>
-      <groupId>in.jolt</groupId>
+      <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
-      <version>0.4.2</version>
+      <version>0.6.0</version>
     </dependency>
     <dependency>
-      <groupId>in.jolt</groupId>
+      <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-mcp</artifactId>
-      <version>0.4.2</version>
+      <version>0.6.0</version>
     </dependency>
   </dependencies>
 </project>

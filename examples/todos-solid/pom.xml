@@ -5,9 +5,9 @@
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
-    <groupId>in.jolt</groupId>
+    <groupId>io.github.thiru-1074</groupId>
     <artifactId>jolt-parent</artifactId>
-    <version>0.4.2</version>
+    <version>0.6.0</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
 
@@ -15,7 +15,7 @@
 
   <dependencies>
     <dependency>
-      <groupId>in.jolt</groupId>
+      <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
     </dependency>
   </dependencies>

@@ -162,13 +162,15 @@ class ProtocolTest {
         }
     }
 
-    private static String eventuallyServed(int port) throws IOException {
+    private static String eventuallyServed(int port) {
         for (int i = 0; i < 50; i++) {
             try (var c = new RawClient(port)) {
                 Reply r = c.get("/n/1");
                 if (r.status() == 200) {
                     return r.text();
                 }
+            } catch (IOException ignored) {
+                // Retry if a saturated 503 connection closes or resets before the next probe
             }
             try {
                 Thread.sleep(50);

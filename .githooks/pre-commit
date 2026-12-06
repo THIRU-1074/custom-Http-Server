@@ -1,42 +1,23 @@
 #!/bin/sh
-# Lints staged Java sources of every module, then runs spotless.
+# Delegates staged-file linting to scripts/jolt-lint.py, then runs spotless on staged Java files.
 
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
 
-files=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(jolt-[^/]+|examples/[^/]+)/src/(main|test)/.*\.java$')
-fail=0
-
-if [ -n "$files" ]; then
-  emoji="$(printf '\360\237')|$(printf '\342[\230-\236]')"
-  for f in $files; do
-    content=$(git show ":$f")
-    report() {
-      printf '%s\n' "$content" | LC_ALL=C grep -nE "$1" | sed "s|^|$f:|" | sed "s|\$|   <- $2|"
-    }
-    out=""
-    out="$out
-$(report 'System\.out\.print' 'System.out is banned; use System.Logger')"
-    out="$out
-$(report 'printStackTrace' 'printStackTrace is banned; use System.Logger')"
-    out="$out
-$(report '//[[:space:]]*Step' 'narration comment is banned')"
-    out="$out
-$(report "$emoji" 'emoji is banned')"
-    todo=$(printf '%s\n' "$content" | grep -nE 'TODO' | grep -vE '#[0-9]+' | sed "s|^|$f:|" | sed 's|$|   <- TODO needs an issue ref like #12|')
-    out="$out
-$todo"
-    if [ -n "$(printf '%s' "$out" | tr -d '[:space:]')" ]; then
-      printf '%s\n' "$out" | sed '/^$/d' >&2
-      fail=1
-    fi
-  done
-fi
-
-if [ "$fail" -ne 0 ]; then
-  echo "pre-commit: lint failed" >&2
+py=""
+if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+  py="python3"
+elif command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then
+  py="python"
+else
+  echo "pre-commit: python3/python not found; install Python 3 to commit" >&2
   exit 1
 fi
+
+"$py" scripts/jolt-lint.py --staged || {
+  echo "pre-commit: lint failed" >&2
+  exit 1
+}
 
 if ! git diff --cached --name-only --diff-filter=ACMR | grep -qE '\.java$'; then
   exit 0

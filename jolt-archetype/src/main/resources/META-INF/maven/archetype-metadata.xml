@@ -7,7 +7,7 @@
 
   <requiredProperties>
     <requiredProperty key="joltVersion">
-      <defaultValue>v0.4.2</defaultValue>
+      <defaultValue>0.6.0</defaultValue>
     </requiredProperty>
   </requiredProperties>
 
@@ -28,6 +28,8 @@
       <directory></directory>
       <includes>
         <include>llms.txt</include>
+        <include>llms-extras.txt</include>
+        <include>llms-agent.txt</include>
         <include>AGENTS.md</include>
         <include>README.md</include>
       </includes>

@@ -452,11 +452,23 @@ public final class ConnectionHandler implements Runnable {
         try {
             Reply<?> reply = dispatcher.mapError(t, req);
             if (reply != null) {
-                if (!(t instanceof HttpException)) {
+                if (!(t instanceof HttpException) && reply.status() >= 500) {
                     LOG.log(
                             System.Logger.Level.WARNING,
                             "Mapped exception on " + req.method() + " " + req.path(),
                             t);
+                } else if (!(t instanceof HttpException)
+                        && LOG.isLoggable(System.Logger.Level.DEBUG)) {
+                    LOG.log(
+                            System.Logger.Level.DEBUG,
+                            "Mapped "
+                                    + t.getClass().getName()
+                                    + " to "
+                                    + reply.status()
+                                    + " on "
+                                    + req.method()
+                                    + " "
+                                    + req.path());
                 }
                 return Replies.error(res, reply, config, req);
             }

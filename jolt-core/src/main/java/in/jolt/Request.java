@@ -42,6 +42,7 @@ public final class Request implements Params {
     private final String host;
     private final JoltConfig config;
     private List<Part> parts;
+    private RouteSpec matchedRoute;
 
     public Request(
             String method,
@@ -287,7 +288,8 @@ public final class Request implements Params {
         return app == null ? List.of() : app.codecs();
     }
 
-    String rawQuery() {
+    /** Raw query string without the leading {@code ?}, or an empty string if absent. */
+    public String rawQuery() {
         return rawQuery;
     }
 
@@ -297,6 +299,18 @@ public final class Request implements Params {
 
     void app(App app) {
         this.app = app;
+    }
+
+    App joltApp() {
+        return app;
+    }
+
+    RouteSpec matchedRoute() {
+        return matchedRoute;
+    }
+
+    void matchedRoute(RouteSpec matchedRoute) {
+        this.matchedRoute = matchedRoute;
     }
 
     /** IP address of the connected peer, or {@code null} when unknown. */
@@ -326,6 +340,10 @@ public final class Request implements Params {
 
     JsonMapper mapper() {
         return mapper;
+    }
+
+    JoltConfig joltConfig() {
+        return config != null ? config : (app != null ? app.config() : null);
     }
 
     /** Per-request value set by middleware, or {@code null}. */

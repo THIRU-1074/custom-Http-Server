@@ -88,12 +88,14 @@ public final class Server implements AutoCloseable {
         return (int) live.stream().filter(ConnectionHandler::parked).count();
     }
 
-    /** A lifecycle entry; either side may be {@code null}. */
-    record Hook(Runnable start, Runnable stop) {}
+    /** A lifecycle entry; any side may be {@code null}. */
+    record Hook(Runnable start, Runnable draining, Runnable stop) {
+        Hook(Runnable start, Runnable stop) {
+            this(start, null, stop);
+        }
+    }
 
-    static Server start(
-            JoltConfig config, int port, ConnectionHandler.Dispatcher dispatcher, List<Hook> hooks)
-            throws IOException {
+    static List<Hook> startHooks(List<Hook> hooks) {
         int done = 0;
         try {
             for (; done < hooks.size(); done++) {
@@ -102,39 +104,75 @@ public final class Server implements AutoCloseable {
                     start.run();
                 }
             }
+            return List.copyOf(hooks);
         } catch (Throwable t) {
-            abort(null, hooks, done);
+            stopHooksUnchecked(rollbackHooks(hooks, done));
             if (t instanceof Error e) {
                 throw e;
             }
             throw new IllegalStateException("onStart hook failed, listen aborted", t);
         }
-        ServerSocket socket = null;
-        try {
-            socket = bind(config, port);
-            return new Server(config, socket, dispatcher, hooks);
-        } catch (Throwable t) {
-            abort(socket, hooks, done);
-            throw t;
+    }
+
+    static void stopHooks(List<Hook> hooks) {
+        Error drainError = drainHooksUnchecked(hooks);
+        Error stopError = stopHooksUnchecked(hooks);
+        Error first = drainError != null ? drainError : stopError;
+        if (first != null) {
+            throw first;
         }
     }
 
-    private static void abort(ServerSocket socket, List<Hook> hooks, int started) {
-        if (socket != null) {
-            try {
-                socket.close();
-            } catch (IOException ignored) {
-                // closing after a failed start; the original failure is the one to report
-            }
-        }
-        List<Runnable> stops = new ArrayList<>();
+    private static List<Hook> rollbackHooks(List<Hook> hooks, int started) {
+        List<Hook> rollback = new ArrayList<>();
         for (int i = 0; i < hooks.size(); i++) {
             Hook h = hooks.get(i);
             if (h.stop() != null && (h.start() == null || i < started)) {
+                rollback.add(h);
+            }
+        }
+        return rollback;
+    }
+
+    static Error drainHooksUnchecked(List<Hook> hooks) {
+        List<Runnable> drains = new ArrayList<>();
+        for (Hook h : hooks) {
+            if (h.draining() != null) {
+                drains.add(h.draining());
+            }
+        }
+        return runReverseHooks(drains, "onDraining");
+    }
+
+    private static Error stopHooksUnchecked(List<Hook> hooks) {
+        List<Runnable> stops = new ArrayList<>();
+        for (Hook h : hooks) {
+            if (h.stop() != null) {
                 stops.add(h.stop());
             }
         }
-        runStopHooks(stops);
+        return runReverseHooks(stops, "onStop");
+    }
+
+    static Server start(
+            JoltConfig config, int port, ConnectionHandler.Dispatcher dispatcher, List<Hook> hooks)
+            throws IOException {
+        List<Hook> started = startHooks(hooks);
+        ServerSocket socket = null;
+        try {
+            socket = bind(config, port);
+            return new Server(config, socket, dispatcher, started);
+        } catch (Throwable t) {
+            if (socket != null) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                    // closing after a failed start; the original failure is the one to report
+                }
+            }
+            stopHooksUnchecked(started);
+            throw t;
+        }
     }
 
     Server(JoltConfig config, ServerSocket serverSocket, ConnectionHandler.Dispatcher dispatcher) {
@@ -278,6 +316,7 @@ public final class Server implements AutoCloseable {
             }
             closing = true;
             unregisterHook();
+            Error drainError = null;
             try {
                 serverSocket.close();
                 acceptor.join();
@@ -285,6 +324,7 @@ public final class Server implements AutoCloseable {
                     poller.close();
                 }
                 live.forEach(ConnectionHandler::closeIfIdle);
+                drainError = drainHooksUnchecked(hooks);
                 executor.shutdown();
                 if (!executor.awaitTermination(GRACE_SECONDS, TimeUnit.SECONDS)) {
                     executor.shutdownNow();
@@ -297,23 +337,18 @@ public final class Server implements AutoCloseable {
             } finally {
                 closed = true;
             }
-            List<Runnable> stops = new ArrayList<>();
-            for (Hook h : hooks) {
-                if (h.stop() != null) {
-                    stops.add(h.stop());
-                }
-            }
-            return runStopHooks(stops);
+            Error stopError = stopHooksUnchecked(hooks);
+            return drainError != null ? drainError : stopError;
         }
     }
 
-    private static Error runStopHooks(List<Runnable> stops) {
+    private static Error runReverseHooks(List<Runnable> list, String label) {
         Error first = null;
-        for (int i = stops.size() - 1; i >= 0; i--) {
+        for (int i = list.size() - 1; i >= 0; i--) {
             try {
-                stops.get(i).run();
+                list.get(i).run();
             } catch (Throwable t) {
-                LOG.log(System.Logger.Level.WARNING, "onStop hook failed", t);
+                LOG.log(System.Logger.Level.WARNING, label + " hook failed", t);
                 if (first == null && t instanceof Error e) {
                     first = e;
                 }
