@@ -1,17 +1,19 @@
 # Contributing
 
-Contributions are welcome, from people and from AI coding agents. Jolt keeps a small public API and a high bar for correctness, so a few rules apply to every change.
+Contributions are welcome, from people and from AI coding agents. Jolt keeps a small public API and a high bar for correctness, so a few rules apply to every change. The full guide is [`CONTRIBUTING.md`](https://github.com/THIRU-1074/custom-Http-Server/blob/main/CONTRIBUTING.md); this page summarises it.
+
+Start with an issue labelled [`good first issue`](https://github.com/THIRU-1074/custom-Http-Server/labels/good%20first%20issue) or [`help wanted`](https://github.com/THIRU-1074/custom-Http-Server/labels/help%20wanted), and comment on it to claim it.
 
 ## The constitution
 
-[`CONSTITUTION.md`](https://github.com/THIRU-1074/custom-Http-Server/blob/main/CONSTITUTION.md) is the project's contract. In short:
+[`CONSTITUTION.md`](https://github.com/THIRU-1074/custom-Http-Server/blob/main/CONSTITUTION.md) is the project's contract, with a table of how each rule is checked. In short:
 
 1. `jolt-core` has zero runtime dependencies.
 2. It is secure by default: every limit is on, and every risky feature is opt-in.
 3. The public API stays small and Express-shaped. Anything in an `internal` package is not API.
 4. Every behaviour change ships with a test, and a bug fix starts with a failing test.
 5. No silent failure: every request gets a response.
-6. The API sheets (`llms*.txt`) stay concise, and new public API needs an [ADR](adrs.md).
+6. The API sheets (`llms*.txt`) stay within their character budgets, and new public API needs an [ADR](adrs.md).
 7. The workspace is left clean.
 8. Machine-verifiable contracts are preferred over prose.
 9. Diagnostics are bounded and contain no secrets.
@@ -21,14 +23,14 @@ Contributions are welcome, from people and from AI coding agents. Jolt keeps a s
 
 ## Set up
 
-You need JDK 21 and Maven.
+You need JDK 21, Maven 3.9 or newer, Python 3.10 or newer, and Git (Git for Windows on Windows).
 
 ```bash
 git clone https://github.com/THIRU-1074/custom-Http-Server.git
 cd custom-Http-Server
 git config core.hooksPath .githooks   # commit-msg, lint, spotless, pre-push verify
 mvn -B install -DskipTests
-python scripts/jolt-check.py          # lint, size guards, zero-dep check, mvn verify
+python scripts/jolt-check.py          # the same checks as CI
 ```
 
 Add `--full` to also run the release-packaging check, the archetype smoke test and the starter build.
@@ -38,20 +40,24 @@ Add `--full` to also run the release-packaging check, the archetype smoke test a
 - Branch from `main` as `<type>/<short-kebab-description>`, for example `feat/route-trie`.
 - Use Conventional Commits, `type(scope): subject`, with a subject of at most 72 characters. Types are `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`, `build` and `ci`.
 - Make one logical change per commit. A fix and its failing test go together.
-- Open a PR. CI runs on Ubuntu and Windows and must pass before merge.
+- Open a PR against `main` and link the issue (`Closes #123`). CI runs on Ubuntu and Windows, checks every commit message, and must pass before a maintainer reviews and merges.
 
 ### Pull request checklist
 
 - [ ] `python scripts/jolt-check.py` passes locally
-- [ ] Behaviour changes have tests; concurrency tests use latches, not `Thread.sleep`
+- [ ] Behaviour changes have tests (bug fixes: failing test and fix in one commit)
 - [ ] No new runtime dependency in `jolt-core`
-- [ ] Public API additions have an ADR
-- [ ] `llms*.txt` stay within budget (8,000 / 12,000 / 8,000 characters) and match their `META-INF` copies
-- [ ] No `System.out`, `printStackTrace` or narration comments in library code
+- [ ] Public API additions have an ADR in `docs/adr/`
+- [ ] If public behaviour changed: `llms*.txt` updated, within budget, and copied to `jolt-core/src/main/resources/META-INF/`
+- [ ] Resources closed before temp cleanup, `LF` line endings, no `Thread.sleep` sync in tests
+- [ ] Commits follow Conventional Commits, one logical change each
+- [ ] AI-assisted: I used an AI agent and reviewed every line of this change
 
 ## For AI agents
 
-Agents follow [`AGENTS.md`](https://github.com/THIRU-1074/custom-Http-Server/blob/main/AGENTS.md) and the [AI agents page](../ai-agents.md). They do not commit or push unless asked, and they never publish a release on their own.
+You may use any AI coding agent. It follows [`AGENTS.md`](https://github.com/THIRU-1074/custom-Http-Server/blob/main/AGENTS.md) and the [AI agents page](../ai-agents.md); it does not commit or push unless asked, and never publishes a release on its own. You own the pull request: read every line, run the checks, and tick the AI-assisted box.
+
+Report security problems privately (see [`SECURITY.md`](https://github.com/THIRU-1074/custom-Http-Server/blob/main/SECURITY.md)). Everyone follows the [code of conduct](https://github.com/THIRU-1074/custom-Http-Server/blob/main/CODE_OF_CONDUCT.md).
 
 ## Releases
 

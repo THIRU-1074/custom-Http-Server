@@ -11,6 +11,9 @@ copyright: Jolt is open source. Licensed under the terms in the repository LICEN
 theme:
   name: material
   language: en
+  font:
+    text: Inter
+    code: JetBrains Mono
   icon:
     repo: fontawesome/brands/github
   palette:
@@ -45,6 +48,9 @@ theme:
 
 extra_css:
   - assets/extra.css
+
+extra_javascript:
+  - assets/jolt.js
 
 markdown_extensions:
   - admonition
