@@ -25,8 +25,9 @@ public final class Compress {
     /**
      * Gzips bodies of at least {@code minBytes} for clients that accept it. Skips responses that
      * already carry a {@code Content-Encoding}, already-compressed media types, and bodies that do
-     * not shrink, partial and ranged responses, {@code Cache-Control: no-transform}, and HEAD. Adds
-     * {@code Vary: Accept-Encoding} to every response of a compressible type.
+     * not shrink, partial responses, range-capable {@code application/octet-stream} downloads,
+     * {@code Cache-Control: no-transform}, and HEAD. A compressed reply drops {@code
+     * Accept-Ranges}. Adds {@code Vary: Accept-Encoding} to every response of a compressible type.
      */
     public static Middleware gzip(int minBytes) {
         return (req, res, next) -> {
@@ -37,7 +38,7 @@ public final class Compress {
                     || status == 204
                     || status == 206
                     || res.headerValue("Content-Encoding") != null
-                    || res.headerValue("Accept-Ranges") != null
+                    || resumableDownload(res)
                     || res.headerValue("Content-Range") != null
                     || noTransform(res.headerValue("Cache-Control"))
                     || precompressed(res.headerValue("Content-Type"))) {
@@ -54,12 +55,19 @@ public final class Compress {
             if (packed.length >= body.length) {
                 return;
             }
-            res.replaceBody(packed).header("Content-Encoding", "gzip");
+            res.replaceBody(packed)
+                    .removeHeader("Accept-Ranges")
+                    .header("Content-Encoding", "gzip");
             String etag = res.headerValue("ETag");
             if (etag != null && !etag.startsWith("W/")) {
                 res.header("ETag", "W/" + etag);
             }
         };
+    }
+
+    private static boolean resumableDownload(Response res) {
+        return res.headerValue("Accept-Ranges") != null
+                && mediaType(res.headerValue("Content-Type")).equals("application/octet-stream");
     }
 
     private static boolean noTransform(String cacheControl) {
@@ -107,14 +115,7 @@ public final class Compress {
     }
 
     private static boolean precompressed(String contentType) {
-        if (contentType == null) {
-            return false;
-        }
-        int semi = contentType.indexOf(';');
-        String t =
-                (semi < 0 ? contentType : contentType.substring(0, semi))
-                        .strip()
-                        .toLowerCase(Locale.ROOT);
+        String t = mediaType(contentType);
         if (t.equals("image/svg+xml")) {
             return false;
         }
@@ -129,5 +130,15 @@ public final class Compress {
                 || t.equals("application/x-7z-compressed")
                 || t.equals("application/zstd")
                 || t.equals("application/pdf");
+    }
+
+    private static String mediaType(String contentType) {
+        if (contentType == null) {
+            return "";
+        }
+        int semi = contentType.indexOf(';');
+        return (semi < 0 ? contentType : contentType.substring(0, semi))
+                .strip()
+                .toLowerCase(Locale.ROOT);
     }
 }
