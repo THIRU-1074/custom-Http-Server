@@ -6,6 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class PasswordHasherTest {
@@ -75,6 +80,43 @@ class PasswordHasherTest {
                         IllegalArgumentException.class, () -> PasswordHasher.hash((String) null));
         assertEquals("password must not be null", e.getMessage());
         assertThrows(IllegalArgumentException.class, () -> PasswordHasher.hash((char[]) null));
+    }
+
+    @Test
+    void hashingLeavesCarriersFreeForOtherVirtualThreads() throws Exception {
+        int cpus = Runtime.getRuntime().availableProcessors();
+        int hashes = 2 * cpus;
+        PasswordHasher.hash(PASSWORD, 1000);
+        CountDownLatch carriersTaken = new CountDownLatch(cpus);
+        AtomicInteger finished = new AtomicInteger();
+        CompletableFuture<Integer> finishedBeforeOther = new CompletableFuture<>();
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < hashes; i++) {
+                pool.submit(
+                        () -> {
+                            carriersTaken.countDown();
+                            PasswordHasher.hash(PASSWORD, 1_000_000);
+                            finished.incrementAndGet();
+                        });
+            }
+            carriersTaken.await();
+            pool.submit(() -> finishedBeforeOther.complete(finished.get()));
+            assertEquals(0, finishedBeforeOther.get(60, TimeUnit.SECONDS));
+        }
+        assertEquals(hashes, finished.get());
+    }
+
+    @Test
+    void interruptedVirtualThreadsStillGetAnAnswerAndKeepTheFlag() throws Exception {
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        Thread.ofVirtual()
+                .start(
+                        () -> {
+                            Thread.currentThread().interrupt();
+                            boolean ok = PasswordHasher.verify(PASSWORD, EXAMPLE_HASH);
+                            result.complete(ok && Thread.currentThread().isInterrupted());
+                        });
+        assertTrue(result.get(30, TimeUnit.SECONDS));
     }
 
     @Test
