@@ -1,7 +1,7 @@
 # ADR 0014: jolt-db migrations and booking primitives
 
 ## Status
-Accepted.
+Accepted. Amended by ADR 0046 (writer queue, driver wait, `READ_ONLY`).
 
 ## Context
 Constitution rule 6 requires an ADR to grow the public API. A ticket-booking app (#55, #56) needs versioned schema changes, generated ids, bulk inserts, a write-locking transaction and a clean way to lose a race for the same row. `jolt-db` must still depend on `java.sql` only.
@@ -21,7 +21,7 @@ Constitution rule 6 requires an ADR to grow the public API. A ticket-booking app
 
 ## Consequences
 - No new dependency; sqlite-jdbc stays test scope. New public types: `Migrations`, `TxMode`, `OptimisticLockException`. `Sql` has two new abstract methods, so custom `Sql` implementations must add `insert` and `batch`.
-- The SQLite driver's own `busy_timeout` (3 s by default in sqlite-jdbc) runs inside each attempt, so the total wait can exceed `busyTimeout` or `lockTimeout`.
+- Until ADR 0046, the SQLite driver's own `busy_timeout` ran inside each attempt, so the total wait could exceed `busyTimeout` or `lockTimeout`.
 - A lock failure after a DEFERRED transaction has begun is not retried; use IMMEDIATE for write transactions that must not fail on contention.
 - Only SQLite is tested. Other databases get plain DEFERRED transactions and their driver's generated-key and batch behaviour.
 - Scanning jar roots reads each classpath jar's directory once per `runClasspath` call.
