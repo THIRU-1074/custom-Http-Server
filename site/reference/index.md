@@ -1,6 +1,6 @@
 # Reference
 
-Complete, dry lookup tables for Jolt 0.6.0. Every option, default, status code and endpoint here is taken from the source. For explanations and examples, use the [guides](../guides/index.md).
+Complete, dry lookup tables for Jolt 0.7.0. Every option, default, status code and endpoint here is taken from the source. For explanations and examples, use the [guides](../guides/index.md).
 
 | Page | Covers |
 |---|---|

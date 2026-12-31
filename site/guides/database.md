@@ -14,12 +14,12 @@ There is no ORM and no query builder. You write SQL, bind values with `?`, and m
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-db</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     <dependency>
       <groupId>org.xerial</groupId>
@@ -31,8 +31,8 @@ There is no ORM and no query builder. You write SQL, bind values with `?`, and m
 === "Gradle"
 
     ```kotlin
-    implementation("io.github.thiru-1074:jolt-db:0.6.0")
-    implementation("io.github.thiru-1074:jolt-core:0.6.0")
+    implementation("io.github.thiru-1074:jolt-db:0.7.0")
+    implementation("io.github.thiru-1074:jolt-core:0.7.0")
     implementation("org.xerial:sqlite-jdbc:3.45.2.0")
     ```
 

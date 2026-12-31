@@ -1,6 +1,6 @@
 # Modules
 
-Jolt 0.6.0 is published as separate artifacts under the group `io.github.thiru-1074`. All target Java 21. Only `jolt-core` is needed to build a server.
+Jolt 0.7.0 is published as separate artifacts under the group `io.github.thiru-1074`. All target Java 21. Only `jolt-core` is needed to build a server.
 
 | Artifact | Packages | Runtime dependencies |
 |---|---|---|
@@ -19,7 +19,7 @@ Every artifact has the same version. Add only what you use:
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
@@ -27,7 +27,7 @@ Every artifact has the same version. Add only what you use:
 
     ```kotlin
     dependencies {
-        implementation("io.github.thiru-1074:jolt-core:0.6.0")
+        implementation("io.github.thiru-1074:jolt-core:0.7.0")
     }
     ```
 
@@ -35,7 +35,7 @@ Packages named `internal` (for example `in.jolt.internal.http`) are implementati
 
 ## jolt-core
 
-`io.github.thiru-1074:jolt-core:0.6.0`. The HTTP server and framework: routing, middleware, JSON, validation, static files, streaming, WebSockets, TLS, metrics and the in-memory test client. It has no runtime dependencies; the only requirement is the JDK.
+`io.github.thiru-1074:jolt-core:0.7.0`. The HTTP server and framework: routing, middleware, JSON, validation, static files, streaming, WebSockets, TLS, metrics and the in-memory test client. It has no runtime dependencies; the only requirement is the JDK.
 
 | Area | Main public types |
 |---|---|
@@ -53,7 +53,7 @@ Use it for every Jolt application. See [Getting started](../getting-started/inde
 
 ## jolt-auth
 
-`io.github.thiru-1074:jolt-auth:0.6.0`. Authentication and authorization middleware.
+`io.github.thiru-1074:jolt-auth:0.7.0`. Authentication and authorization middleware.
 
 | Type | Purpose |
 |---|---|
@@ -68,7 +68,7 @@ Dependencies: `jolt-core` and `com.auth0:java-jwt` 4.4.0. Use it when you need J
 
 ## jolt-db
 
-`io.github.thiru-1074:jolt-db:0.6.0`. A small bounded JDBC connection pool, SQL migrations, transactions with dry-run support, a durable store for async actions, and SQLite snapshots for development.
+`io.github.thiru-1074:jolt-db:0.7.0`. A small bounded JDBC connection pool, SQL migrations, transactions with dry-run support, a durable store for async actions, and SQLite snapshots for development.
 
 | Type | Purpose |
 |---|---|
@@ -84,7 +84,7 @@ Dependencies: none required. `jolt-core` is declared optional, so it is not pull
 
 ## jolt-mcp
 
-`io.github.thiru-1074:jolt-mcp:0.6.0`. Exposes routes as Model Context Protocol tools over Streamable HTTP.
+`io.github.thiru-1074:jolt-mcp:0.7.0`. Exposes routes as Model Context Protocol tools over Streamable HTTP.
 
 | Type | Purpose |
 |---|---|
@@ -95,7 +95,7 @@ Dependencies: `jolt-core`. Use it to let AI agents call routes you tag with `.to
 
 ## jolt-dev
 
-`io.github.thiru-1074:jolt-dev:0.6.0`. Development tooling: in-JVM hot swap, a restart runner, dev error pages and the loopback dev plane.
+`io.github.thiru-1074:jolt-dev:0.7.0`. Development tooling: in-JVM hot swap, a restart runner, dev error pages and the loopback dev plane.
 
 | Type | Purpose |
 |---|---|
@@ -108,20 +108,20 @@ Dependencies: `jolt-core`; `jolt-db` is optional and needed only for `HotSwapOpt
 
 ## jolt-archetype
 
-`io.github.thiru-1074:jolt-archetype:0.6.0`. A Maven archetype that generates a starter project (the same shape as `jolt-starter`). It contains no library code.
+`io.github.thiru-1074:jolt-archetype:0.7.0`. A Maven archetype that generates a starter project (the same shape as `jolt-starter`). It contains no library code.
 
 ```bash
 mvn archetype:generate \
   -DarchetypeGroupId=io.github.thiru-1074 \
   -DarchetypeArtifactId=jolt-archetype \
-  -DarchetypeVersion=0.6.0
+  -DarchetypeVersion=0.7.0
 ```
 
 Use it to start a new project from the command line.
 
 ## jolt-starter
 
-`jolt-starter/` in the repository is a copyable project, not a published artifact. It is a vertical-slice todos API with problem JSON, capability scopes, sealed outcomes and a hot-swap runner (`DevMain`). Its dependencies are `jolt-core` and `jolt-dev` 0.6.0, plus JUnit for tests.
+`jolt-starter/` in the repository is a copyable project, not a published artifact. It is a vertical-slice todos API with problem JSON, capability scopes, sealed outcomes and a hot-swap runner (`DevMain`). Its dependencies are `jolt-core` and `jolt-dev` 0.7.0, plus JUnit for tests.
 
 | Path | Contents |
 |---|---|

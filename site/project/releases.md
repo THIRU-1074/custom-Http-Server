@@ -2,6 +2,12 @@
 
 Jolt follows semantic versioning. It is published to Maven Central under `io.github.thiru-1074`, and versions there are immutable. Every release has full notes in the repository and a GitHub release.
 
+## 0.7.0
+
+Opt-in HTTP/2, and fixes for bottlenecks found by reviewing an application built on 0.6.0: ordered SQLite writers, compressed static files, and password hashing that no longer stalls other requests. Adds `TxMode.READ_ONLY` and `Response.sendBytes`. ADRs 0045 to 0047.
+
+[Full notes for 0.7.0](https://github.com/THIRU-1074/custom-Http-Server/blob/main/docs/RELEASE-0.7.0.md) | [GitHub release](https://github.com/THIRU-1074/custom-Http-Server/releases/tag/v0.7.0)
+
 ## 0.6.0
 
 Agentic server development, debugging, maintenance and governance (roadmap #120, Waves 0 to 4; ADRs 0033 to 0044). `jolt-core` still has zero runtime dependencies, and CI now enforces that.
@@ -40,4 +46,4 @@ Fifteen issues raised while building BookMyShow on Jolt (`from-bms`). ADRs 0014 
 
 ## Upgrading
 
-Read the *Upgrade notes* section of each release between your version and the target. For 0.6.0 that covers `Server.Hook` (it gained a `draining` field; the two-argument constructor still works), `Idempotency` refusals that now throw `HttpException`, and dev-plane routes, which now return `application/problem+json` errors and reject non-loopback `Origin` or `Host` headers.
+Read the *Upgrade notes* section of each release between your version and the target. For 0.7.0 that covers compressed static responses, the new `TxMode.READ_ONLY` constant and the new last component of the `JoltConfig` record. For 0.6.0 it covers `Server.Hook` (it gained a `draining` field; the two-argument constructor still works), `Idempotency` refusals that now throw `HttpException`, and dev-plane routes, which now return `application/problem+json` errors and reject non-loopback `Origin` or `Host` headers.

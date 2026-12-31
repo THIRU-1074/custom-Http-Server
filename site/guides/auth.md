@@ -8,14 +8,14 @@ The `jolt-auth` module adds HS256 JWT bearer tokens, HTTP Basic auth, role check
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-auth</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
 === "Gradle"
 
     ```kotlin
-    implementation("io.github.thiru-1074:jolt-auth:0.6.0")
+    implementation("io.github.thiru-1074:jolt-auth:0.7.0")
     ```
 
 ## Minimal example

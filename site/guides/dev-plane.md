@@ -12,14 +12,14 @@ It is for development only. Keep it out of production.
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-dev</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
 === "Gradle"
 
     ```kotlin
-    implementation("io.github.thiru-1074:jolt-dev:0.6.0")
+    implementation("io.github.thiru-1074:jolt-dev:0.7.0")
     ```
 
 The hot-swap server compiles with the JDK's compiler, so run it on a JDK, not a JRE. Put the dependency in a dev-only profile or configuration so it stays off your production classpath (the starter project declares it as a normal dependency for convenience).

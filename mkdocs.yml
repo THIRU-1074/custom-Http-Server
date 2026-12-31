@@ -80,7 +80,7 @@ markdown_extensions:
   - pymdownx.keys
 
 extra:
-  version_label: "0.6.0"
+  version_label: "0.7.0"
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/THIRU-1074/custom-Http-Server

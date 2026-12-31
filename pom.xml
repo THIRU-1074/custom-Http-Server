@@ -6,7 +6,7 @@
 
   <groupId>io.github.thiru-1074</groupId>
   <artifactId>jolt-parent</artifactId>
-  <version>0.6.0</version>
+  <version>0.7.0</version>
   <packaging>pom</packaging>
 
   <name>Jolt</name>
