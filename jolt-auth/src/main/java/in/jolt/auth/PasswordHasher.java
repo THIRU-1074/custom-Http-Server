@@ -4,12 +4,16 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
  * Password hashing with PBKDF2-HMAC-SHA256 and a random salt. Stored values look like {@code
- * pbkdf2$iterations$salt$hash} (Base64), and verification is constant-time.
+ * pbkdf2$iterations$salt$hash} (Base64), and verification is constant-time. Virtual-thread callers
+ * park while a platform thread does the work, at most one per CPU at a time.
  */
 public final class PasswordHasher {
 
@@ -20,6 +24,8 @@ public final class PasswordHasher {
     private static final int SALT_BYTES = 16;
     private static final int KEY_BITS = 256;
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Semaphore CPUS =
+            new Semaphore(Runtime.getRuntime().availableProcessors(), true);
 
     private PasswordHasher() {}
 
@@ -103,6 +109,41 @@ public final class PasswordHasher {
     }
 
     private static byte[] derive(char[] password, byte[] salt, int iterations) {
+        if (!Thread.currentThread().isVirtual()) {
+            return pbkdf2(password, salt, iterations);
+        }
+        CPUS.acquireUninterruptibly();
+        try {
+            var task = new FutureTask<>(() -> pbkdf2(password, salt, iterations));
+            Thread.ofPlatform().daemon().name("jolt-password").start(task);
+            return await(task);
+        } finally {
+            CPUS.release();
+        }
+    }
+
+    private static byte[] await(FutureTask<byte[]> task) {
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return task.get();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException e) {
+                    if (e.getCause() instanceof RuntimeException re) throw re;
+                    if (e.getCause() instanceof Error err) throw err;
+                    throw new IllegalStateException(e.getCause());
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private static byte[] pbkdf2(char[] password, byte[] salt, int iterations) {
         PBEKeySpec spec = new PBEKeySpec(password, salt, iterations, KEY_BITS);
         try {
             return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")

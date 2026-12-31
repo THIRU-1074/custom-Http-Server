@@ -121,7 +121,7 @@ Everything below is opt-in. Nothing runs unless you call `app.use(...)`.
 | `Csrf.protect()` | Rejects cross-site `POST`, `PUT`, `PATCH` and `DELETE` requests that carry cookies with `403`. `.token()` adds a signed double-submit token; `.strict()` also checks cookieless requests. |
 | `SecurityHeaders.defaults()` | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`. `.csp(policy)` and `.hsts(maxAge, isHttps)` add more. |
 | `RateLimit.perIp(max, window)` | Fixed-window limit per client address; over the limit gives `429` with `Retry-After`. `RateLimit.perKey(max, window, req -> key)` buckets by your own key. |
-| `Compress.gzip()` | Gzips bodies of at least 1024 bytes (`gzip(minBytes)` to change) for clients that accept it. Sets `Vary: Accept-Encoding`. |
+| `Compress.gzip()` | Gzips bodies of at least 1024 bytes (`gzip(minBytes)` to change) for clients that accept it, static files included. Sets `Vary: Accept-Encoding`. Skips media, fonts, archives and partial responses. |
 | `Idempotency.keys()` | Makes `POST`, `PUT` and `PATCH` retry-safe with an `Idempotency-Key` header: a repeated key replays the stored response. Run it after authentication. |
 | `Sessions.signed(secret)` | Signed (not encrypted) cookie sessions, read with `Sessions.of(req)`. |
 | `Webhooks.hmacSha256(secret, header)` | Verifies an HMAC-SHA256 signature of the raw body, else `401`. |

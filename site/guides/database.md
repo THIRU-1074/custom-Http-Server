@@ -146,9 +146,24 @@ boolean booked = db.inTransaction(TxMode.IMMEDIATE, tx -> {
 });
 ```
 
-With `IMMEDIATE` on SQLite, a transaction that finds the lock busy retries with a growing delay (starting at 10 ms, capped at 250 ms) until the busy timeout (5 seconds by default, change it with `busyTimeout`), then fails with `DbException`. On other databases `IMMEDIATE` behaves like `DEFERRED`.
+With `IMMEDIATE` on SQLite, a transaction that finds the lock busy waits until the busy timeout (5 seconds by default, change it with `busyTimeout`), then fails with `DbException`. On other databases `IMMEDIATE` behaves like `DEFERRED`.
 
-For SQLite, also set the driver's own timeout in the URL (`?busy_timeout=5000`) so plain writes outside `IMMEDIATE` transactions wait instead of failing at once.
+SQLite allows one writer at a time, so `IMMEDIATE` transactions and single writes on one `Db` queue in order, without holding a connection while they wait. Keep write transactions short: the next writer starts only when the current one ends. A `DEFERRED` transaction does not queue, so use `IMMEDIATE` for any transaction that writes.
+
+For SQLite, also set the driver's own timeout in the URL (`?busy_timeout=5000`). It covers writers the queue cannot see: other processes, a second `Db` on the same file, and `DEFERRED` transactions that write.
+
+### Consistent reads with TxMode.READ_ONLY
+
+Use `READ_ONLY` when several queries must agree with each other. On SQLite they read one snapshot, do not wait for a writer (in WAL mode), and a write fails with `DbException`:
+
+```java
+int[] totals = db.inTransaction(TxMode.READ_ONLY, tx -> new int[] {
+    tx.queryOne("select count(*) from seats", rs -> rs.getInt(1)).orElseThrow(),
+    tx.queryOne("select count(*) from seats where status = 'SOLD'", rs -> rs.getInt(1)).orElseThrow()
+});
+```
+
+On other databases it sets the JDBC read-only flag, and the isolation level decides whether the queries share a snapshot.
 
 ## Optimistic locking
 

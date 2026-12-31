@@ -53,7 +53,7 @@ Optional modules use the same group and version:
 |---|---|
 | `jolt-auth` | JWT (HS256), Basic auth, roles, `PasswordHasher`, refresh tokens. Uses `java-jwt`. |
 | `jolt-mcp` | Routes tagged with `.tool(...)` become MCP tools |
-| `jolt-db` | Small bounded JDBC pool with parameterized queries |
+| `jolt-db` | Small bounded JDBC pool with parameterized queries, transactions (`TxMode.IMMEDIATE`, `READ_ONLY`), migrations and ordered SQLite writers |
 | `jolt-dev` | Dev-only restart runner and error page |
 | `jolt-archetype` | `mvn archetype:generate` scaffold (see `llms-extras.txt`) |
 
@@ -73,7 +73,7 @@ Full API sheets: [llms.txt](llms.txt) (core), [llms-extras.txt](llms-extras.txt)
 |---|---|
 | Routing and middleware | `get/post/put/delete/patch/head/options`, `:param`, `*`, regex constraints and optional params, `Router` mounting, route-level middleware, `RouteModule` and typed handlers, `onError` mappers |
 | Request | Query, form, cookies, JSON into records, multipart, typed params (`req.param("id", Long.class)`), validation (422), JSON dates/UUID/enums/Optional |
-| Response | `json/text/html/send/sendFile/redirect`, cookies, ETag and cache headers, in-memory `TtlCache` (LRU, single-flight loads), static files with Range, gzip, HTML templating, content negotiation and codecs, problem+json (opt-in) |
+| Response | `json/text/html/send/sendFile/sendBytes/redirect`, cookies, ETag and cache headers, in-memory `TtlCache` (LRU, single-flight loads), static files with Range, gzip, HTML templating, content negotiation and codecs, problem+json (opt-in) |
 | Security | Request limits, request-smuggling and header-injection rejection, path traversal protection, loopback bind by default, security headers, CORS, CSRF, signed sessions, rate limiting |
 | Auth (`jolt-auth`) | JWT, Basic, role checks, PBKDF2 `PasswordHasher`, refresh tokens with reuse detection |
 | Transport | HTTP/1.1 keep-alive and pipelining on virtual threads, opt-in HTTP/2 (`JoltConfig.http2(true)`: ALPN over TLS, prior knowledge on cleartext; `req.protocol()`), TLS 1.2+, Expect: 100-continue, trusted-proxy headers, SSE (event ids, Last-Event-ID) and streaming, WebSocket, pub/sub `Hub` for both |

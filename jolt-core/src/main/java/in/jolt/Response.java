@@ -17,10 +17,12 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.zip.CRC32C;
 
 /** Fluent HTTP response. The body is buffered and written once the handler chain returns. */
 public final class Response {
@@ -288,6 +290,34 @@ public final class Response {
     }
 
     /**
+     * Sends bytes already in memory with a weak {@code ETag}, answering 304 and single {@code
+     * Range} requests as {@link #sendFile(Path)} does. The static file size cap does not apply.
+     */
+    public Response sendBytes(String contentType, byte[] data) {
+        header("Content-Type", contentType);
+        CRC32C crc = new CRC32C();
+        crc.update(data);
+        String tag =
+                "W/\""
+                        + Long.toHexString(data.length)
+                        + "-"
+                        + Long.toHexString(crc.getValue())
+                        + "\"";
+        return sendRanged(
+                new Resource(
+                        "",
+                        data.length,
+                        null,
+                        tag,
+                        (start, length) ->
+                                length == data.length
+                                        ? data
+                                        : Arrays.copyOfRange(
+                                                data, (int) start, (int) start + length)),
+                contentType);
+    }
+
+    /**
      * Sends a file, typed by extension.
      *
      * @throws HttpException 404 if the file does not exist or is not a regular file, 413 if it is
@@ -315,14 +345,17 @@ public final class Response {
     }
 
     Response sendResource(Resource file) {
+        if (file.size() > maxFileBytes) {
+            throw new HttpException(HttpStatus.PAYLOAD_TOO_LARGE, "File too large");
+        }
+        return sendRanged(file, contentType(file.name()));
+    }
+
+    private Response sendRanged(Resource file, String type) {
         try {
             long size = file.size();
-            if (size > maxFileBytes) {
-                throw new HttpException(HttpStatus.PAYLOAD_TOO_LARGE, "File too large");
-            }
             Instant modified = file.modified();
             String tag = file.tag();
-            String type = contentType(file.name());
             if (notModified(modified, tag)) {
                 validators(tag, modified);
                 status = 304;
@@ -512,6 +545,11 @@ public final class Response {
 
     Response replaceBody(byte[] bytes) {
         body = bytes;
+        return this;
+    }
+
+    Response removeHeader(String name) {
+        headers.removeIf(h -> h.getKey().equalsIgnoreCase(name));
         return this;
     }
 

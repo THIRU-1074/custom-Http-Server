@@ -1,7 +1,7 @@
 # ADR 0008: response-side features and their API growth
 
 ## Status
-Accepted.
+Accepted. Amended by ADR 0047 (compressed static files, `sendBytes`).
 
 ## Context
 Constitution rules 3 and 6 require an ADR for public API growth. Five response-side features were requested (issues 15 to 19): gzip, ETag and Cache-Control, static files v2, content negotiation and HTML templates. Servers built on Jolt need them to serve real front ends, and an AI tool should be able to use them in one line each.

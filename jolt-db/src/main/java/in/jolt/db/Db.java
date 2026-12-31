@@ -13,11 +13,13 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 /**
  * Small bounded JDBC connection pool with parameterized queries only. Callers wait on the pool, not
- * on a pinned carrier, but a driver that synchronizes internally can still pin virtual threads.
+ * on a pinned carrier, but a driver that synchronizes internally can still pin virtual threads. On
+ * SQLite, which allows one writer at a time, writers queue in order before taking a connection.
  * Close it to release every connection.
  */
 public final class Db implements Sql, AutoCloseable {
@@ -27,7 +29,7 @@ public final class Db implements Sql, AutoCloseable {
     public static final Duration DEFAULT_QUERY_TIMEOUT = Duration.ofSeconds(30);
     public static final Duration DEFAULT_BUSY_TIMEOUT = Duration.ofSeconds(5);
     public static final int DEFAULT_BATCH_CHUNK = 500;
-    private static final long BACKOFF_START_MS = 10;
+    private static final long BACKOFF_START_MS = 1;
     private static final long BACKOFF_MAX_MS = 250;
     private static final System.Logger LOG = System.getLogger("in.jolt.db");
 
@@ -39,6 +41,7 @@ public final class Db implements Sql, AutoCloseable {
     private final Factory factory;
     private final Duration timeout;
     private final Semaphore permits;
+    private final Semaphore writer = new Semaphore(1, true);
     private final ConcurrentLinkedQueue<Connection> idle = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean closed = new AtomicBoolean();
     private final int size;
@@ -122,21 +125,32 @@ public final class Db implements Sql, AutoCloseable {
     public int update(String sql, Object... args) {
         int t = queryTimeoutSeconds;
         QueryListener listener = queryListener;
-        return withConnection(
-                c -> runTimed(listener, sql, () -> Jdbc.update(c, t, sql, args), n -> n));
+        return asWriter(
+                statementWait(),
+                () ->
+                        withConnection(
+                                c ->
+                                        runTimed(
+                                                listener,
+                                                sql,
+                                                () -> Jdbc.update(c, t, sql, args),
+                                                n -> n)));
     }
 
     @Override
     public Optional<Long> insert(String sql, Object... args) {
         int t = queryTimeoutSeconds;
         QueryListener listener = queryListener;
-        return withConnection(
-                c ->
-                        runTimed(
-                                listener,
-                                sql,
-                                () -> Jdbc.insert(c, t, sql, args),
-                                Db::optionalRowsAffected));
+        return asWriter(
+                statementWait(),
+                () ->
+                        withConnection(
+                                c ->
+                                        runTimed(
+                                                listener,
+                                                sql,
+                                                () -> Jdbc.insert(c, t, sql, args),
+                                                Db::optionalRowsAffected)));
     }
 
     /** Runs the batch in one transaction, so it is all or nothing. */
@@ -149,28 +163,37 @@ public final class Db implements Sql, AutoCloseable {
     public int[] batch(String sql, List<Object[]> rows, int chunk) {
         int t = queryTimeoutSeconds;
         QueryListener listener = queryListener;
-        return transact(
-                TxMode.DEFERRED,
-                busyTimeout,
-                c ->
-                        runTimed(
-                                listener,
-                                sql,
-                                () -> Jdbc.batch(c, t, sql, rows, chunk),
-                                Db::batchRowsAffected));
+        return asWriter(
+                statementWait(),
+                () ->
+                        transact(
+                                TxMode.DEFERRED,
+                                busyTimeout,
+                                c ->
+                                        runTimed(
+                                                listener,
+                                                sql,
+                                                () -> Jdbc.batch(c, t, sql, rows, chunk),
+                                                Db::batchRowsAffected)));
     }
 
     /** Runs in its own transaction and rolls back when the count differs. */
     @Override
     public void updateExpecting(String sql, int expectedRows, Object... args) {
-        inTransaction(
-                tx -> {
-                    tx.updateExpecting(sql, expectedRows, args);
-                    return null;
-                });
+        asWriter(
+                statementWait(),
+                () ->
+                        inTransaction(
+                                tx -> {
+                                    tx.updateExpecting(sql, expectedRows, args);
+                                    return null;
+                                }));
     }
 
-    /** Sets how long an IMMEDIATE transaction waits for a busy write lock, 5 seconds by default. */
+    /**
+     * Sets how long an IMMEDIATE transaction waits for a busy write lock, 5 seconds by default. On
+     * SQLite this replaces the driver's own {@code busy_timeout} while the lock is taken.
+     */
     public Db busyTimeout(Duration limit) {
         if (limit.isNegative()) throw new IllegalArgumentException("timeout must not be negative");
         this.busyTimeout = limit;
@@ -188,8 +211,9 @@ public final class Db implements Sql, AutoCloseable {
 
     /**
      * Like {@link #inTransaction(Tx)}. {@link TxMode#IMMEDIATE} takes the write lock at begin on
-     * SQLite, retrying with backoff while it is busy, then fails with a {@link DbException}. Other
-     * databases behave as DEFERRED.
+     * SQLite, retrying with backoff while it is busy, then fails with a {@link DbException}; on
+     * other databases it behaves as DEFERRED. {@link TxMode#READ_ONLY} reads one snapshot and
+     * rejects writes.
      */
     public <T> T inTransaction(TxMode mode, Tx<T> tx) {
         return runTx(mode, true, tx);
@@ -230,13 +254,21 @@ public final class Db implements Sql, AutoCloseable {
     }
 
     <T> T transact(TxMode mode, Duration wait, boolean commit, ConnWork<T> work) {
+        if (mode != TxMode.IMMEDIATE || !isSqlite()) return transact(mode, wait, 0, commit, work);
+        long start = System.nanoTime();
+        return asWriter(wait, () -> transact(mode, wait, System.nanoTime() - start, commit, work));
+    }
+
+    private <T> T transact(
+            TxMode mode, Duration wait, long queuedNanos, boolean commit, ConnWork<T> work) {
+        boolean manual = mode != TxMode.DEFERRED && isSqlite();
         Connection c = acquire();
         boolean broken = false;
-        boolean manual = false;
         boolean begun = false;
         try {
-            manual = mode == TxMode.IMMEDIATE && isSqlite(c);
-            if (manual) beginImmediate(c, wait);
+            if (mode == TxMode.READ_ONLY) readOnly(c, manual, true);
+            if (mode == TxMode.IMMEDIATE && manual) beginImmediate(c, wait, queuedNanos);
+            else if (manual) exec(c, "BEGIN");
             else c.setAutoCommit(false);
             begun = true;
             T result = work.run(c);
@@ -255,7 +287,52 @@ public final class Db implements Sql, AutoCloseable {
             if (e instanceof Error err) throw err;
             throw new DbException("transaction failed: " + e.getMessage(), e);
         } finally {
+            if (mode == TxMode.READ_ONLY && !broken) broken = !writable(c, manual);
             release(c, broken);
+        }
+    }
+
+    /**
+     * Runs {@code work} as this pool's only SQLite writer, queueing in order before it takes a
+     * connection. Other databases do not queue.
+     */
+    private <T> T asWriter(Duration wait, Supplier<T> work) {
+        if (!isSqlite()) return work.get();
+        long start = System.nanoTime();
+        try {
+            if (!writer.tryAcquire(wait.toNanos(), TimeUnit.NANOSECONDS)) throw busy(start, null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DbException("interrupted waiting for the write lock", e);
+        }
+        try {
+            return work.get();
+        } finally {
+            writer.release();
+        }
+    }
+
+    /** How long a single write statement may queue: as long as SQLite would let it wait. */
+    private Duration statementWait() {
+        int seconds = queryTimeoutSeconds;
+        return seconds > 0 ? Duration.ofSeconds(seconds) : busyTimeout;
+    }
+
+    int queuedWriters() {
+        return writer.getQueueLength();
+    }
+
+    private static void readOnly(Connection c, boolean sqlite, boolean on) throws SQLException {
+        if (sqlite) exec(c, "PRAGMA query_only=" + (on ? 1 : 0));
+        else c.setReadOnly(on);
+    }
+
+    private static boolean writable(Connection c, boolean sqlite) {
+        try {
+            readOnly(c, sqlite, false);
+            return true;
+        } catch (SQLException e) {
+            return false;
         }
     }
 
@@ -364,18 +441,44 @@ public final class Db implements Sql, AutoCloseable {
         }
     }
 
-    private boolean isSqlite(Connection c) throws SQLException {
+    private boolean isSqlite() {
         Boolean known = sqlite;
         if (known == null) {
-            String product = c.getMetaData().getDatabaseProductName();
+            String product = withConnection(c -> c.getMetaData().getDatabaseProductName());
             known = product != null && product.toLowerCase(Locale.ROOT).contains("sqlite");
             sqlite = known;
         }
         return known;
     }
 
-    private static void beginImmediate(Connection c, Duration wait) throws SQLException {
-        long start = System.nanoTime();
+    /**
+     * Waits for the write lock by parking this thread. The driver's own wait is switched off
+     * meanwhile: it blocks in native code, which would hold a virtual thread's carrier.
+     */
+    private static void beginImmediate(Connection c, Duration wait, long queuedNanos)
+            throws SQLException {
+        int driverWait = driverBusyTimeout(c);
+        exec(c, "PRAGMA busy_timeout=0");
+        try {
+            awaitWriteLock(c, wait, System.nanoTime() - queuedNanos);
+        } finally {
+            try {
+                exec(c, "PRAGMA busy_timeout=" + driverWait);
+            } catch (SQLException e) {
+                closeQuietly(c);
+            }
+        }
+    }
+
+    private static int driverBusyTimeout(Connection c) throws SQLException {
+        try (Statement st = c.createStatement();
+                var rs = st.executeQuery("PRAGMA busy_timeout")) {
+            return rs.next() ? rs.getInt(1) : 0;
+        }
+    }
+
+    private static void awaitWriteLock(Connection c, Duration wait, long start)
+            throws SQLException {
         long delay = BACKOFF_START_MS;
         while (true) {
             try {
@@ -384,13 +487,7 @@ public final class Db implements Sql, AutoCloseable {
             } catch (SQLException e) {
                 if (!isBusy(e)) throw e;
                 long left = wait.toMillis() - (System.nanoTime() - start) / 1_000_000;
-                if (left <= 0) {
-                    throw new DbException(
-                            "database busy: waited "
-                                    + (System.nanoTime() - start) / 1_000_000
-                                    + " ms for the write lock",
-                            e);
-                }
+                if (left <= 0) throw busy(start, e);
                 try {
                     Thread.sleep(Math.min(delay, left));
                 } catch (InterruptedException ie) {
@@ -400,6 +497,11 @@ public final class Db implements Sql, AutoCloseable {
                 delay = Math.min(delay * 2, BACKOFF_MAX_MS);
             }
         }
+    }
+
+    private static DbException busy(long start, Throwable cause) {
+        long waited = (System.nanoTime() - start) / 1_000_000;
+        return new DbException("database busy: waited " + waited + " ms for the write lock", cause);
     }
 
     static boolean isBusy(Throwable e) {

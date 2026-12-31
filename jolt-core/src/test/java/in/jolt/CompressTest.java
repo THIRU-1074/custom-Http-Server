@@ -22,7 +22,9 @@ class CompressTest {
         try {
             Path dir = Files.createTempDirectory("jolt-compress");
             Files.writeString(dir.resolve("big.txt"), "hello jolt ".repeat(300));
+            Files.writeString(dir.resolve("big.bin"), "hello jolt ".repeat(300));
             dir.toFile().deleteOnExit();
+            dir.resolve("big.bin").toFile().deleteOnExit();
             dir.resolve("big.txt").toFile().deleteOnExit();
             return dir;
         } catch (IOException e) {
@@ -147,13 +149,12 @@ class CompressTest {
     }
 
     @Test
-    void noTransformRangedAndPartialResponsesStayIdentity() {
+    void noTransformPartialAndDownloadResponsesStayIdentity() {
         var t = client(Compress.gzip());
         assertNull(encoding(t, "/nt", "gzip"));
-        assertNull(encoding(t, "/ar", "gzip"));
-        var file = t.get("/f/big.txt").header("Accept-Encoding", "gzip").expect(200);
-        assertNull(file.header("Content-Encoding"));
-        assertEquals(BIG, file.text());
+        var download = t.get("/f/big.bin").header("Accept-Encoding", "gzip").expect(200);
+        assertNull(download.header("Content-Encoding"));
+        assertEquals("bytes", download.header("Accept-Ranges"));
         var part =
                 t.get("/f/big.txt")
                         .header("Accept-Encoding", "gzip")
@@ -161,6 +162,38 @@ class CompressTest {
                         .expect(206);
         assertNull(part.header("Content-Encoding"));
         assertEquals(10, part.bytes().length);
+        var none =
+                t.get("/f/big.txt")
+                        .header("Accept-Encoding", "gzip")
+                        .header("Range", "bytes=99999-")
+                        .expect(416);
+        assertNull(none.header("Content-Encoding"));
+    }
+
+    @Test
+    void staticFilesAreCompressedAndStopAdvertisingRanges() throws IOException {
+        var t = client(Compress.gzip());
+        assertEquals("gzip", encoding(t, "/ar", "gzip"));
+        var plain = t.get("/f/big.txt").expect(200);
+        assertNull(plain.header("Content-Encoding"));
+        assertEquals("bytes", plain.header("Accept-Ranges"));
+        assertEquals("Accept-Encoding", plain.header("Vary"));
+        var file = t.get("/f/big.txt").header("Accept-Encoding", "gzip").expect(200);
+        assertEquals("gzip", file.header("Content-Encoding"));
+        assertEquals("Accept-Encoding", file.header("Vary"));
+        assertNull(file.header("Accept-Ranges"));
+        assertEquals(plain.header("Last-Modified"), file.header("Last-Modified"));
+        assertArrayEquals(
+                BIG_BYTES,
+                new GZIPInputStream(new ByteArrayInputStream(file.bytes())).readAllBytes());
+        var again =
+                t.get("/f/big.txt")
+                        .header("Accept-Encoding", "gzip")
+                        .header("If-None-Match", file.header("ETag"))
+                        .expect(304);
+        assertEquals("Accept-Encoding", again.header("Vary"));
+        assertEquals(file.header("ETag"), again.header("ETag"));
+        assertEquals(0, again.bytes().length);
     }
 
     @Test

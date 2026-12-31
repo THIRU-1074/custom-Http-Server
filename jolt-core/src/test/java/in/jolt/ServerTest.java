@@ -509,6 +509,7 @@ class ServerTest {
         server = echoApp(JoltConfig.defaults().maxConnections(1)).listen(0);
         try (var first = new RawClient(server.port())) {
             assertEquals("hello", first.get("/").text());
+            awaitParked(1);
             try (var second = new RawClient(server.port())) {
                 assertEquals("hello", second.get("/").text());
                 assertTrue(first.isClosedByPeer());
@@ -522,8 +523,9 @@ class ServerTest {
         try (var older = new RawClient(server.port());
                 var newer = new RawClient(server.port())) {
             assertEquals("hello", older.get("/").text());
-            sleep(50);
+            awaitParked(2);
             assertEquals("hello", newer.get("/").text());
+            awaitParked(2);
             try (var third = new RawClient(server.port())) {
                 assertEquals("hello", third.get("/").text());
                 assertTrue(older.isClosedByPeer());
