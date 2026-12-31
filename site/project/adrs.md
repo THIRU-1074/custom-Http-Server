@@ -50,5 +50,7 @@ Every public API addition in Jolt is recorded as an Architecture Decision Record
 | [ADR 0043: Redacted Dev Capture and Trace-to-Test Regression Generator](https://github.com/THIRU-1074/custom-Http-Server/blob/main/docs/adr/0043-trace-to-test-regression-generator.md) |
 | [ADR 0044: Core Lifecycle Draining, Hub Ergonomics, Health Snapshots, and Raw Query Access](https://github.com/THIRU-1074/custom-Http-Server/blob/main/docs/adr/0044-core-lifecycle-hub-health-and-query-ergonomics.md) |
 | [ADR 0045: Opt-in HTTP/2 transport](https://github.com/THIRU-1074/custom-Http-Server/blob/main/docs/adr/0045-http2-transport.md) |
+| [ADR 0046: SQLite writer queue and READ_ONLY transactions](https://github.com/THIRU-1074/custom-Http-Server/blob/main/docs/adr/0046-sqlite-writer-queue-and-read-only-transactions.md) |
+| [ADR 0047: `Response.sendBytes` and compressed static files](https://github.com/THIRU-1074/custom-Http-Server/blob/main/docs/adr/0047-send-bytes-and-compressed-static-files.md) |
 
 ADRs live in [`docs/adr/`](https://github.com/THIRU-1074/custom-Http-Server/blob/main/docs/adr). Before you add a new one, check the highest existing number.

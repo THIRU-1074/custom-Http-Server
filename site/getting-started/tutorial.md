@@ -22,7 +22,7 @@ Use the archetype (Maven prompts for the coordinates; use package `app` to match
 mvn archetype:generate \
   -DarchetypeGroupId=io.github.thiru-1074 \
   -DarchetypeArtifactId=jolt-archetype \
-  -DarchetypeVersion=0.6.0
+  -DarchetypeVersion=0.7.0
 ```
 
 Or create the folder yourself with this `pom.xml`:
@@ -44,12 +44,12 @@ Or create the folder yourself with this `pom.xml`:
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-dev</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

@@ -14,7 +14,7 @@ app.listen(8080);
 
 ## Install
 
-Jolt is published on [Maven Central](https://central.sonatype.com/artifact/io.github.thiru-1074/jolt-core) (`io.github.thiru-1074`, `0.6.0`) and [JitPack](https://jitpack.io). Current release: `v0.6.0`.
+Jolt is published on [Maven Central](https://central.sonatype.com/artifact/io.github.thiru-1074/jolt-core) (`io.github.thiru-1074`, `0.7.0`) and [JitPack](https://jitpack.io). Current release: `v0.7.0`.
 
 Maven Central coordinates (`0.5.1`+):
 
@@ -23,12 +23,12 @@ Maven Central coordinates (`0.5.1`+):
   <dependency>
     <groupId>io.github.thiru-1074</groupId>
     <artifactId>jolt-core</artifactId>
-    <version>0.6.0</version>
+    <version>0.7.0</version>
   </dependency>
 </dependencies>
 ```
 
-JitPack coordinates (`v0.6.0`):
+JitPack coordinates (`v0.7.0`):
 
 ```xml
 <repositories>
@@ -42,7 +42,7 @@ JitPack coordinates (`v0.6.0`):
   <dependency>
     <groupId>com.github.THIRU-1074.custom-Http-Server</groupId>
     <artifactId>jolt-core</artifactId>
-    <version>v0.6.0</version>
+    <version>v0.7.0</version>
   </dependency>
 </dependencies>
 ```
@@ -164,7 +164,8 @@ Contributions are welcome, including AI-assisted ones. Start with an issue label
 
 - **v0.5.1 (released)**: Maven Central publication under `io.github.thiru-1074` ([#36](https://github.com/THIRU-1074/custom-Http-Server/issues/36), closed) completes all 30 planned v0.1-v0.5 issues (#7-#36).
 - **v0.6.0 (released)** ([#120](https://github.com/THIRU-1074/custom-Http-Server/issues/120)): capability scopes, progressive-disclosure `llms-agent.txt`, cross-platform verification tooling, and next-wave framework refinements.
-- **Next**: HTTP/2 ([#138](https://github.com/THIRU-1074/custom-Http-Server/issues/138)) and the other [open issues](https://github.com/THIRU-1074/custom-Http-Server/issues). Pick one up; see [Contributing](#contributing).
+- **v0.7.0** ([notes](docs/RELEASE-0.7.0.md)): opt-in HTTP/2, ordered SQLite writers, `TxMode.READ_ONLY`, compressed static files and `sendBytes`.
+- **Next**: the [open issues](https://github.com/THIRU-1074/custom-Http-Server/issues). Pick one up; see [Contributing](#contributing).
 
 ## Limitations
 

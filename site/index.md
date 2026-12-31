@@ -19,7 +19,7 @@ hide:
 
   <div class="jh-copy">
     <a class="jh-badge" href="project/releases/">
-      <span class="jh-badge-dot"></span> v0.6.0 is live on Maven Central <span aria-hidden="true">&rarr;</span>
+      <span class="jh-badge-dot"></span> v0.7.0 is live on Maven Central <span aria-hidden="true">&rarr;</span>
     </a>
 
     <h1 id="jh-title" class="jh-title">
@@ -61,7 +61,7 @@ app.<span class="f">listen</span>(<span class="n">8080</span>);</pre>
 
 <div class="jh-stats" markdown="0">
   <div class="jh-stat"><span class="jh-num" data-count="0">0</span><span class="jh-label">runtime dependencies in jolt-core</span></div>
-  <div class="jh-stat"><span class="jh-num" data-count="1300" data-suffix="+">1300+</span><span class="jh-label">tests across the modules in 0.6.0</span></div>
+  <div class="jh-stat"><span class="jh-num" data-count="1300" data-suffix="+">1300+</span><span class="jh-label">tests across the modules in 0.7.0</span></div>
   <div class="jh-stat"><span class="jh-num" data-count="8000" data-prefix="&le;">&le;8000</span><span class="jh-label">characters in the core API sheet</span></div>
   <div class="jh-stat"><span class="jh-num" data-count="21" data-prefix="JDK ">JDK 21</span><span class="jh-label">virtual thread per connection</span></div>
 </div>
@@ -189,14 +189,14 @@ This example adds JSON request logging, request ids, `application/problem+json` 
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
 === "Gradle (Kotlin)"
 
     ```kotlin
-    implementation("io.github.thiru-1074:jolt-core:0.6.0")
+    implementation("io.github.thiru-1074:jolt-core:0.7.0")
     ```
 
 === "New project"
@@ -205,7 +205,7 @@ This example adds JSON request logging, request ids, `application/problem+json` 
     mvn archetype:generate \
       -DarchetypeGroupId=io.github.thiru-1074 \
       -DarchetypeArtifactId=jolt-archetype \
-      -DarchetypeVersion=0.6.0
+      -DarchetypeVersion=0.7.0
     ```
 
 Jolt needs JDK 21 or newer. See [Installation](getting-started/installation.md) for every module.

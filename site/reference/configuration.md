@@ -1,6 +1,6 @@
 # Configuration
 
-Every public setting of `JoltConfig` (jolt-core), plus the option objects of `jolt-dev`, `jolt-mcp` and `AsyncAction`. Defaults and ranges come from the 0.6.0 sources.
+Every public setting of `JoltConfig` (jolt-core), plus the option objects of `jolt-dev`, `jolt-mcp` and `AsyncAction`. Defaults and ranges come from the 0.7.0 sources.
 
 `JoltConfig` is an immutable record. Start from `JoltConfig.defaults()` and chain the fluent methods; each returns a modified copy. Pass the result to `Jolt.create(config)`.
 
@@ -74,6 +74,7 @@ public class Main {
 |---|---|---|---|---|---|
 | `tls` | `SSLContext` | `null` (plain HTTP) | Not validated. | Serves HTTPS with the context: TLS 1.2 and 1.3, forward-secret AEAD cipher suites only. A reverse proxy is still the usual production route. | [TLS and proxies](../guides/tls-proxies.md) |
 | `tls` | `Path keystore, char[] password` | `null` (plain HTTP) | Validated: `IllegalArgumentException` if the keystore cannot be loaded with that password. | Serves HTTPS with the key and certificate chain from a PKCS12 keystore. | [TLS and proxies](../guides/tls-proxies.md) |
+| `http2` | `boolean` | `false` | Not validated. | Serves HTTP/2: ALPN `h2` with `tls`, prior-knowledge h2c on cleartext. WebSocket stays on HTTP/1.1. | [TLS and proxies](../guides/tls-proxies.md) |
 
 When TLS is on and the connection limit is reached, an over-limit socket is closed without an HTTP answer (answering would force a handshake on the acceptor thread).
 

@@ -12,14 +12,14 @@ Nothing is exposed until you call `Mcp.expose`, and only routes you tagged becom
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-mcp</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
 === "Gradle"
 
     ```kotlin
-    implementation("io.github.thiru-1074:jolt-mcp:0.6.0")
+    implementation("io.github.thiru-1074:jolt-mcp:0.7.0")
     ```
 
 ## A minimal example

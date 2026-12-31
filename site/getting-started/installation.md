@@ -12,7 +12,7 @@ Jolt needs JDK 21 or newer. The core module has no runtime dependencies; the opt
 
 ## Modules
 
-All modules share the group `io.github.thiru-1074` and the version `0.6.0`.
+All modules share the group `io.github.thiru-1074` and the version `0.7.0`.
 
 | Module | Adds |
 |---|---|
@@ -32,7 +32,7 @@ All modules share the group `io.github.thiru-1074` and the version `0.6.0`.
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
@@ -42,7 +42,7 @@ All modules share the group `io.github.thiru-1074` and the version `0.6.0`.
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-auth</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
@@ -52,7 +52,7 @@ All modules share the group `io.github.thiru-1074` and the version `0.6.0`.
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-db</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
@@ -62,7 +62,7 @@ All modules share the group `io.github.thiru-1074` and the version `0.6.0`.
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-mcp</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
@@ -72,7 +72,7 @@ All modules share the group `io.github.thiru-1074` and the version `0.6.0`.
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-dev</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     ```
 
@@ -94,11 +94,11 @@ Set the compiler release to 21:
     }
 
     dependencies {
-        implementation 'io.github.thiru-1074:jolt-core:0.6.0'
-        implementation 'io.github.thiru-1074:jolt-auth:0.6.0'   // optional
-        implementation 'io.github.thiru-1074:jolt-db:0.6.0'     // optional
-        implementation 'io.github.thiru-1074:jolt-mcp:0.6.0'    // optional
-        implementation 'io.github.thiru-1074:jolt-dev:0.6.0'    // optional, development only
+        implementation 'io.github.thiru-1074:jolt-core:0.7.0'
+        implementation 'io.github.thiru-1074:jolt-auth:0.7.0'   // optional
+        implementation 'io.github.thiru-1074:jolt-db:0.7.0'     // optional
+        implementation 'io.github.thiru-1074:jolt-mcp:0.7.0'    // optional
+        implementation 'io.github.thiru-1074:jolt-dev:0.7.0'    // optional, development only
         testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     }
 
@@ -113,11 +113,11 @@ Set the compiler release to 21:
     }
 
     dependencies {
-        implementation("io.github.thiru-1074:jolt-core:0.6.0")
-        implementation("io.github.thiru-1074:jolt-auth:0.6.0")   // optional
-        implementation("io.github.thiru-1074:jolt-db:0.6.0")     // optional
-        implementation("io.github.thiru-1074:jolt-mcp:0.6.0")    // optional
-        implementation("io.github.thiru-1074:jolt-dev:0.6.0")    // optional, development only
+        implementation("io.github.thiru-1074:jolt-core:0.7.0")
+        implementation("io.github.thiru-1074:jolt-auth:0.7.0")   // optional
+        implementation("io.github.thiru-1074:jolt-db:0.7.0")     // optional
+        implementation("io.github.thiru-1074:jolt-mcp:0.7.0")    // optional
+        implementation("io.github.thiru-1074:jolt-dev:0.7.0")    // optional, development only
         testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     }
 
@@ -135,10 +135,10 @@ The archetype creates a ready-to-run app (a `Feature`, tests, `DevMain`, and the
 mvn archetype:generate \
   -DarchetypeGroupId=io.github.thiru-1074 \
   -DarchetypeArtifactId=jolt-archetype \
-  -DarchetypeVersion=0.6.0
+  -DarchetypeVersion=0.7.0
 ```
 
-Maven prompts for your `groupId`, `artifactId`, `version` and `package`. It also asks for `joltVersion`, which defaults to `0.6.0`. See [Project layout](project-layout.md) for what you get.
+Maven prompts for your `groupId`, `artifactId`, `version` and `package`. It also asks for `joltVersion`, which defaults to `0.7.0`. See [Project layout](project-layout.md) for what you get.
 
 ## JitPack (alternative)
 
@@ -158,7 +158,7 @@ If you cannot use Maven Central, JitPack builds the same modules from the Git ta
       <dependency>
         <groupId>com.github.THIRU-1074.custom-Http-Server</groupId>
         <artifactId>jolt-core</artifactId>
-        <version>v0.6.0</version>
+        <version>v0.7.0</version>
       </dependency>
     </dependencies>
     ```
@@ -172,7 +172,7 @@ If you cannot use Maven Central, JitPack builds the same modules from the Git ta
     }
 
     dependencies {
-        implementation 'com.github.THIRU-1074.custom-Http-Server:jolt-core:v0.6.0'
+        implementation 'com.github.THIRU-1074.custom-Http-Server:jolt-core:v0.7.0'
     }
     ```
 
@@ -185,7 +185,7 @@ If you cannot use Maven Central, JitPack builds the same modules from the Git ta
     }
 
     dependencies {
-        implementation("com.github.THIRU-1074.custom-Http-Server:jolt-core:v0.6.0")
+        implementation("com.github.THIRU-1074.custom-Http-Server:jolt-core:v0.7.0")
     }
     ```
 

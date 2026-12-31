@@ -24,7 +24,7 @@ Make a folder with this `pom.xml`:
     <dependency>
       <groupId>io.github.thiru-1074</groupId>
       <artifactId>jolt-core</artifactId>
-      <version>0.6.0</version>
+      <version>0.7.0</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

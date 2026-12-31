@@ -29,7 +29,7 @@ The archetype puts the Java files in the package you chose; the package name `ap
 
 ### `pom.xml`
 
-Depends on `jolt-core` and `jolt-dev` (version from the `joltVersion` property, default `0.6.0`) plus JUnit 5 for tests. Java release 21. The `exec-maven-plugin` is configured with your `Main` class so `mvn -q exec:java` starts the server.
+Depends on `jolt-core` and `jolt-dev` (version from the `joltVersion` property, default `0.7.0`) plus JUnit 5 for tests. Java release 21. The `exec-maven-plugin` is configured with your `Main` class so `mvn -q exec:java` starts the server.
 
 ### `Main.java`
 
