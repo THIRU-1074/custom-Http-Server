@@ -88,6 +88,10 @@ Content-Range: bytes 0-4/12
 Accept-Ranges: bytes
 ```
 
+With [`Compress.gzip()`](middleware.md) registered before `Static`, text files such as HTML, CSS and JavaScript are compressed for clients that accept gzip. A compressed response has no `Accept-Ranges` header, because ranges apply to the uncompressed file.
+
+For bytes that do not come from a file, such as an image stored in a database, `res.sendBytes("image/png", bytes)` gives the same `ETag`, `304` and range handling.
+
 Static responses do not set `Cache-Control` themselves. To add long-lived caching for fingerprinted build assets, set the header in a middleware registered before `Static`:
 
 ```java

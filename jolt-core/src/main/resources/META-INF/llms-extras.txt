@@ -20,8 +20,9 @@ app.codec(new CsvCodec()) res.send(obj); BodyCodec{mediaType,read,write}: req.bo
 app.use(Static.serve("/",dir).spaFallback("index.html")); MIME map, index.html (dir 301 to /), single Range+If-Range (206/416), 304; SPA fallback for Accept text/html,no dot (fetch/curl Accept */* get 404)
 app.use(Static.classpath("/","/static")) app.viewsClasspath("/views","layout"); jar or target/classes, context loader (or ClassLoader); jar ETag from size+CRC; templates read once
 res.json(x).etag() res.cache(Duration.ofMinutes(5)) res.noStore(); weak ETag + 304 on If-None-Match; max-age; no-store. sendFile/Static do 304 (ETag, Last-Modified) automatically
+res.sendBytes("video/mp4",bytes): in-memory bytes(DB blobs) with ETag, 304, single Range(206/416) like sendFile; no size cap
 TtlCache.create(max,ttl[,clock]).get(k,k->load); LRU; 1 load/key at once, throws uncached; invalidate(k) clear() metrics(app.metrics(),"x")
-app.use(Compress.gzip()); opt-in; gzip(minBytes), default 1024; honours Accept-Encoding q=0, sets Vary; skips images/zip/encoded; BREACH: avoid mixing secrets with user text
+app.use(Compress.gzip()); opt-in; gzip(minBytes), default 1024; honours Accept-Encoding q=0, sets Vary; Static/sendFile text too(gzipped reply drops Accept-Ranges); skips images/zip/encoded/206; BREACH: avoid mixing secrets with user text
 
 ## Routing
 Path patterns: /users/:id(\d+) (regex, full match; miss falls through, then 404), /files/:name? (optional last param). Order: static, constrained, plain, wildcard. Bad regex, duplicate names or /files/:name? next to /files -> IllegalArgumentException.
@@ -58,5 +59,5 @@ jolt-dev(dep): DevMain calls Dev.run("app.Main",Path.of("target/classes")); run 
 mvn archetype:generate -DarchetypeGroupId=io.github.thiru-1074 -DarchetypeArtifactId=jolt-archetype -DarchetypeVersion=0.6.0 scaffolds Feature+Capability+OutcomeMap app(Main,TodoFeature,DevMain,TodoAppTest with RouteAudit/Contracts.verify,llms*.txt,AGENTS.md).
 
 ## Modules
-jolt-db(java.sql): Db.open(jdbcUrl[,size=8,timeout=5s]).queryTimeout(30s).busyTimeout(5s).onQuery(QueryListener)(QueryEvent(sql,durationMs,rowsAffected,errorClass),no bind args); query(sql,rs->..,args..)->List, queryOne->Optional, update->rows, insert->Optional<Long>, batch(sql,List<Object[]>[,500])->int[] in 1 tx; inTransaction/inDryRunTransaction([TxMode,]tx->..); updateExpecting(sql,rows,args..)->OptimisticLockException; ? params; close().
+jolt-db(java.sql): Db.open(jdbcUrl[,size=8,timeout=5s]).queryTimeout(30s).busyTimeout(5s).onQuery(QueryListener)(QueryEvent(sql,durationMs,rowsAffected,errorClass),no bind args); query(sql,rs->..,args..)->List, queryOne->Optional, update->rows, insert->Optional<Long>, batch(sql,List<Object[]>[,500])->int[] in 1 tx; inTransaction/inDryRunTransaction([TxMode,]tx->..); TxMode.IMMEDIATE to write, READ_ONLY for several reads of 1 snapshot(writes->DbException); SQLite writers queue in order without a connection, busyTimeout bounds the wait; updateExpecting(sql,rows,args..)->OptimisticLockException; ? params; close().
 Migrations.run|runClasspath|runNamespace|runClasspathNamespace(db,...,[timeout=30s]) apply V<n>__<name>.sql by number in 1 tx each(jolt_schema_history|jolt_feature_schema_history,SHA-256 LF); baseline[Classpath][Namespace](db,...,maxVersion); read-only status[Classpath][Namespace](db,...)->MigrationStatus(applied,pending,mismatches,isUpToDate(),isValid()); validate[Classpath][Namespace](db,...) checks checksums/order/SQL syntax; `-- jolt:delimiter //` for triggers.
